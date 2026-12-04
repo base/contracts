@@ -19,8 +19,8 @@ import { IL2ToL1MessagePasser } from "interfaces/L2/IL2ToL1MessagePasser.sol";
 ///         L2 on the L2 side. Users are generally encouraged to use this contract instead of lower
 ///         level message passing contracts.
 contract L2CrossDomainMessenger is CrossDomainMessenger, ISemver {
-    /// @custom:semver 2.2.0
-    string public constant version = "2.2.0";
+    /// @custom:semver 2.2.1
+    string public constant version = "2.2.1";
 
     /// @notice Constructs the L2CrossDomainMessenger contract.
     constructor() {
@@ -39,6 +39,20 @@ contract L2CrossDomainMessenger is CrossDomainMessenger, ISemver {
     /// @custom:legacy
     function l1CrossDomainMessenger() public view returns (CrossDomainMessenger) {
         return otherMessenger;
+    }
+
+    /// @inheritdoc CrossDomainMessenger
+    /// @dev Omits the EIP-7623 calldata floor (`FLOOR_CALLDATA_OVERHEAD`) because L2 -> L1 messages
+    ///      are relayed via an internal call from OptimismPortal2 rather than a top-level L1
+    ///      transaction. Including the floor inflates `gasLimit` enough that large withdrawals
+    ///      (~350 KB) exceed EIP-7825's 16,777,216-gas L1 transaction cap.
+    function baseGas(bytes memory _message, uint32 _minGasLimit) public pure override returns (uint64) {
+        uint64 executionGas = uint64(
+            RELAY_CONSTANT_OVERHEAD + RELAY_CALL_OVERHEAD + RELAY_RESERVED_GAS + RELAY_GAS_CHECK_BUFFER
+                + ((_minGasLimit * MIN_GAS_DYNAMIC_OVERHEAD_NUMERATOR) / MIN_GAS_DYNAMIC_OVERHEAD_DENOMINATOR)
+        );
+        uint64 totalMessageSize = uint64(_message.length + ENCODING_OVERHEAD);
+        return TX_BASE_GAS + executionGas + (totalMessageSize * MIN_GAS_CALLDATA_OVERHEAD);
     }
 
     /// @inheritdoc CrossDomainMessenger

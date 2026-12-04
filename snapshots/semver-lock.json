@@ -76,8 +76,8 @@
     "sourceCodeHash": "0x34186bcab29963237b4e0d7575b0a1cff7caf42ccdb55d4b2b2c767db3279189"
   },
   "src/L2/L2CrossDomainMessenger.sol:L2CrossDomainMessenger": {
-    "initCodeHash": "0xe160be403df12709c371c33195d1b9c3b5e9499e902e86bdabc8eed749c3fd61",
-    "sourceCodeHash": "0x12ea125038b87e259a0d203e119faa6e9726ab2bdbc30430f820ccd48fe87e14"
+    "initCodeHash": "0x56ec5ad117cd1c916eaa223adbbd481bf6685b33836dcc3cf5a8ae5217abfbc1",
+    "sourceCodeHash": "0xc19719ea307860bb73dd7e99c9d4aa9ed7862163a973763ffeab25ac1a452b19"
   },
   "src/L2/L2ERC721Bridge.sol:L2ERC721Bridge": {
     "initCodeHash": "0x6e3e9c0aee26dcdf2e866a076e04322c9fe358ed1b0cc278c3ebdd23227dd868",

@@ -354,7 +354,7 @@ abstract contract CrossDomainMessenger is
     /// @param _message     Message to compute the amount of required gas for.
     /// @param _minGasLimit Minimum desired gas limit when message goes to target.
     /// @return Amount of gas required to guarantee message receipt.
-    function baseGas(bytes memory _message, uint32 _minGasLimit) public pure returns (uint64) {
+    function baseGas(bytes memory _message, uint32 _minGasLimit) public pure virtual returns (uint64) {
         // Base gas should really be computed on the fully encoded message but that would break the
         // expected API, so we instead just add the encoding overhead to the message length inside
         // of this function.
@@ -382,10 +382,11 @@ abstract contract CrossDomainMessenger is
         uint64 totalMessageSize = uint64(_message.length + ENCODING_OVERHEAD);
 
         // Finally, replicate the transaction cost formula as defined after EIP-7623. This is
-        // mostly relevant in the L1 -> L2 case because we need to be able to cover the intrinsic
-        // cost of the message but it doesn't hurt in the L2 -> L1 case. After EIP-7623, the cost
-        // of a transaction is floored by its calldata size. We don't need to account for the
-        // contract creation case because this is always a call to relayMessage.
+        // relevant in the L1 -> L2 case because deposits execute as top-level L2 transactions whose
+        // cost is floored by calldata size. L2CrossDomainMessenger overrides this to omit the floor
+        // because L2 -> L1 withdrawals are relayed via an internal call from OptimismPortal2. We
+        // don't need to account for the contract creation case because this is always a call to
+        // relayMessage.
         return TX_BASE_GAS
             + uint64(
             Math.max(
