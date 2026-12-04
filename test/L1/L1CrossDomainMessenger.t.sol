@@ -254,14 +254,55 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
         assertEq(l1CrossDomainMessenger.messageNonce(), nonce + 1);
     }
 
-    /// @notice Tests sendMessage with high gas limit that causes OutOfGas.
+    /// @notice Tests sendMessage with high gas limit reverts before calling portal deposit.
     function test_sendMessage_highGasLimit_reverts() external {
-        // Very high gas limit causes OutOfGas error in portal deposit
         uint32 highGasLimit = 30_000_000;
 
         vm.prank(alice);
-        vm.expectRevert("OutOfGas()");
+        vm.expectRevert("L1CrossDomainMessenger: gas limit exceeds max");
         l1CrossDomainMessenger.sendMessage(recipient, hex"5678", highGasLimit);
+    }
+
+    /// @notice Tests that `sendMessage` reverts when `baseGas` exceeds `MAX_GAS_LIMIT`, including the
+    ///         previously unreplayable 19,269,702..19,379,604 deposit range under Azul's EIP-7825 cap,
+    ///         without transferring ETH to `OptimismPortal2`.
+    function test_sendMessage_unreplayableDepositRange_reverts() external {
+        bytes memory bridgeCalldata = new bytes(164);
+        uint32 unreplayableMinGas = 19_269_702;
+        uint256 depositValue = 1 ether;
+        uint256 portalBalanceBefore = address(optimismPortal2).balance;
+
+        assertGt(
+            l1CrossDomainMessenger.baseGas(bridgeCalldata, unreplayableMinGas), l1CrossDomainMessenger.MAX_GAS_LIMIT()
+        );
+
+        vm.deal(alice, depositValue);
+        vm.prank(alice);
+        vm.expectRevert("L1CrossDomainMessenger: gas limit exceeds max");
+        l1CrossDomainMessenger.sendMessage{ value: depositValue }(recipient, bridgeCalldata, unreplayableMinGas);
+
+        assertEq(address(optimismPortal2).balance, portalBalanceBefore);
+        assertEq(alice.balance, depositValue);
+    }
+
+    /// @notice Tests that `sendMessage` succeeds when `baseGas` is at `MAX_GAS_LIMIT` and reverts when
+    ///         `baseGas` exceeds `MAX_GAS_LIMIT` by even 1 gas.
+    function test_sendMessage_maxGasLimitBoundary_succeeds() external {
+        // For a 164-byte message, minGasLimit = 16_207_176 yields baseGas = 16_777_216 (MAX_GAS_LIMIT),
+        // and minGasLimit = 16_207_177 yields baseGas = 16_777_217 (MAX_GAS_LIMIT + 1).
+        bytes memory message = new bytes(164);
+        uint32 maxValidMinGas = 16_207_176;
+        uint32 minInvalidMinGas = 16_207_177;
+
+        assertEq(l1CrossDomainMessenger.baseGas(message, maxValidMinGas), l1CrossDomainMessenger.MAX_GAS_LIMIT());
+        assertEq(l1CrossDomainMessenger.baseGas(message, minInvalidMinGas), l1CrossDomainMessenger.MAX_GAS_LIMIT() + 1);
+
+        vm.prank(alice);
+        l1CrossDomainMessenger.sendMessage(recipient, message, maxValidMinGas);
+
+        vm.prank(alice);
+        vm.expectRevert("L1CrossDomainMessenger: gas limit exceeds max");
+        l1CrossDomainMessenger.sendMessage(recipient, message, minInvalidMinGas);
     }
 }
 

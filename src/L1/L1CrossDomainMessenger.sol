@@ -35,8 +35,13 @@ contract L1CrossDomainMessenger is CrossDomainMessenger, ProxyAdminOwnedBase, Re
     address private spacer_253_0_20;
 
     /// @notice Semantic version.
-    /// @custom:semver 3.0.0
-    string public constant version = "3.0.0";
+    /// @custom:semver 3.0.1
+    string public constant version = "3.0.1";
+
+    /// @notice Maximum gas limit allowed for an L1 -> L2 deposit message, matching EIP-7825's
+    ///         transaction gas limit cap (2^24) so accepted messages cannot fall into the
+    ///         unreplayable deposit dead zone between 16,777,216 and 20,000,000 gas.
+    uint64 public constant MAX_GAS_LIMIT = 16_777_216;
 
     /// @notice Contract of the SystemConfig.
     ISystemConfig public systemConfig;
@@ -74,6 +79,7 @@ contract L1CrossDomainMessenger is CrossDomainMessenger, ProxyAdminOwnedBase, Re
 
     /// @inheritdoc CrossDomainMessenger
     function _sendMessage(address _to, uint64 _gasLimit, uint256 _value, bytes memory _data) internal override {
+        require(_gasLimit <= MAX_GAS_LIMIT, "L1CrossDomainMessenger: gas limit exceeds max");
         portal.depositTransaction{ value: _value }({
             _to: _to, _value: _value, _gasLimit: _gasLimit, _isCreation: false, _data: _data
         });
