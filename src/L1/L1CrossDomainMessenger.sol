@@ -20,6 +20,11 @@ import { IOptimismPortal2 as IOptimismPortal } from "interfaces/L1/IOptimismPort
 ///         for sending and receiving data on the L1 side. Users are encouraged to use this
 ///         interface instead of interacting with lower-level contracts directly.
 contract L1CrossDomainMessenger is CrossDomainMessenger, ProxyAdminOwnedBase, ReinitializableBase, ISemver {
+    /// @notice Maximum gas limit allowed for an L1 -> L2 deposit message. Leaves ~577k replay
+    ///         headroom below EIP-7825's 16,777,216-gas (2^24) L2 transaction cap to cover Proxy
+    ///         EIP-150 overhead and large-calldata memory expansion on normal L2 replay txs.
+    uint64 public constant MAX_GAS_LIMIT = 16_200_000;
+
     /// @custom:legacy
     /// @custom:spacer superchainConfig
     /// @notice Spacer taking up the legacy `superchainConfig` slot.
@@ -37,11 +42,6 @@ contract L1CrossDomainMessenger is CrossDomainMessenger, ProxyAdminOwnedBase, Re
     /// @notice Semantic version.
     /// @custom:semver 3.0.1
     string public constant version = "3.0.1";
-
-    /// @notice Maximum gas limit allowed for an L1 -> L2 deposit message. Leaves ~577k replay
-    ///         headroom below EIP-7825's 16,777,216-gas (2^24) L2 transaction cap to cover Proxy
-    ///         EIP-150 overhead and large-calldata memory expansion on normal L2 replay txs.
-    uint64 public constant MAX_GAS_LIMIT = 16_200_000;
 
     /// @notice Contract of the SystemConfig.
     ISystemConfig public systemConfig;

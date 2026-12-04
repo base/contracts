@@ -254,15 +254,6 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
         assertEq(l1CrossDomainMessenger.messageNonce(), nonce + 1);
     }
 
-    /// @notice Tests sendMessage with high gas limit reverts before calling portal deposit.
-    function test_sendMessage_highGasLimit_reverts() external {
-        uint32 highGasLimit = 30_000_000;
-
-        vm.prank(alice);
-        vm.expectRevert("L1CrossDomainMessenger: gas limit exceeds max");
-        l1CrossDomainMessenger.sendMessage(recipient, hex"5678", highGasLimit);
-    }
-
     /// @notice Tests that `sendMessage` reverts when `baseGas` exceeds `MAX_GAS_LIMIT`, including the
     ///         previously unreplayable 19,269,702..19,379,604 deposit range under Azul's EIP-7825 cap,
     ///         without transferring ETH to `OptimismPortal2`.
