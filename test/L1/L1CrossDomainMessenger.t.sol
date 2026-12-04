@@ -288,11 +288,13 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
     /// @notice Tests that `sendMessage` succeeds when `baseGas` is at `MAX_GAS_LIMIT` and reverts when
     ///         `baseGas` exceeds `MAX_GAS_LIMIT` by even 1 gas.
     function test_sendMessage_maxGasLimitBoundary_succeeds() external {
-        // For a 164-byte message, minGasLimit = 16_207_176 yields baseGas = 16_777_216 (MAX_GAS_LIMIT),
-        // and minGasLimit = 16_207_177 yields baseGas = 16_777_217 (MAX_GAS_LIMIT + 1).
+        // Roll to a fresh block so fork tests do not fail if prevBoughtGas is already high.
+        vm.roll(block.number + 1);
+        // For a 164-byte message, minGasLimit = 15_638_979 yields baseGas = 16_200_000 (MAX_GAS_LIMIT),
+        // and minGasLimit = 15_638_980 yields baseGas = 16_200_001 (MAX_GAS_LIMIT + 1).
         bytes memory message = new bytes(164);
-        uint32 maxValidMinGas = 16_207_176;
-        uint32 minInvalidMinGas = 16_207_177;
+        uint32 maxValidMinGas = 15_638_979;
+        uint32 minInvalidMinGas = 15_638_980;
 
         assertEq(l1CrossDomainMessenger.baseGas(message, maxValidMinGas), l1CrossDomainMessenger.MAX_GAS_LIMIT());
         assertEq(l1CrossDomainMessenger.baseGas(message, minInvalidMinGas), l1CrossDomainMessenger.MAX_GAS_LIMIT() + 1);
