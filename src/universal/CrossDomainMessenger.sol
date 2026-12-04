@@ -383,7 +383,7 @@ abstract contract CrossDomainMessenger is
 
         // Finally, replicate the transaction cost formula as defined after EIP-7623. This is
         // relevant in the L1 -> L2 case because deposits execute as top-level L2 transactions whose
-        // cost is floored by calldata size. L2CrossDomainMessenger overrides this to omit the floor
+        // cost is floored by calldata size. L2CrossDomainMessenger overrides this to cap the floor
         // because L2 -> L1 withdrawals are relayed via an internal call from OptimismPortal2. We
         // don't need to account for the contract creation case because this is always a call to
         // relayMessage.

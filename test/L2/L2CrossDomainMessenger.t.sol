@@ -405,4 +405,27 @@ contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit 
         assertTrue(success, "L1CrossDomainMessenger call should not OOG");
         assertTrue(l1CrossDomainMessenger.failedMessages(keccak256(encoded)), "message should be marked failed");
     }
+
+    /// @notice Tests the right edge of the `MAX_FLOOR_CALLDATA_GAS` plateau (119,427 bytes), where
+    ///         `baseGas` is capped at 2,221,000 while pre-call memory expansion is at its plateau peak.
+    function test_baseGas_capPlateauRightEdgePreventsPostCallOOG_succeeds() external {
+        bytes memory plateauMessage = new bytes(119_427);
+        uint64 l2BaseGas = l2CrossDomainMessenger.baseGas(plateauMessage, 0);
+        assertEq(l2BaseGas, 2_221_000, "119,427-byte message should hit MAX_FLOOR_CALLDATA_GAS cap");
+
+        address target = address(new GasBurner(type(uint32).max));
+        uint256 value = 1 ether;
+        bytes memory encoded = Encoding.encodeCrossDomainMessage(
+            Encoding.encodeVersionedNonce({ _nonce: 1, _version: 1 }), alice, target, value, 0, plateauMessage
+        );
+
+        vm.store(address(optimismPortal2), bytes32(uint256(50)), bytes32(abi.encode(address(l2CrossDomainMessenger))));
+        vm.deal(address(optimismPortal2), value);
+        vm.cool(address(l1CrossDomainMessenger));
+        vm.cool(target);
+        vm.prank(address(optimismPortal2));
+        (bool success,) = address(l1CrossDomainMessenger).call{ gas: l2BaseGas, value: value }(encoded);
+        assertTrue(success, "L1CrossDomainMessenger call should not OOG at cap plateau edge");
+        assertTrue(l1CrossDomainMessenger.failedMessages(keccak256(encoded)), "message should be marked failed");
+    }
 }
