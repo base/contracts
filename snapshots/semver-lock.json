@@ -1,7 +1,7 @@
 {
   "src/L1/L1CrossDomainMessenger.sol:L1CrossDomainMessenger": {
-    "initCodeHash": "0x201a15eb9ae10168f6c2e467a050d7c8246d5fd8d1d3f2b9bf15b1f3f71820e8",
-    "sourceCodeHash": "0x1f3e2c1d357ca4ab1973be2e6a49c67ccac1a325f3ca618dceff54ef47d20ea8"
+    "initCodeHash": "0x8f62b9dc2adb5e96a617ab6ba4dbef40961e3ce8358fd2eaee412b284b30db90",
+    "sourceCodeHash": "0x96868d1738ce0432c39079a4059b5377beb9e2454c94010cf388be1dc183ef64"
   },
   "src/L1/L1ERC721Bridge.sol:L1ERC721Bridge": {
     "initCodeHash": "0xbda36f7b524d142c331f1a159f2a75501ebc686d71d89e9e4fa22e233b161000",
