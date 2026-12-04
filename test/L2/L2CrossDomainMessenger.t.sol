@@ -370,16 +370,39 @@ contract L2CrossDomainMessenger_Uncategorized_Test is L2CrossDomainMessenger_Tes
         assertEq(address(target).balance, value);
         _assertMessageStatus(hash, true, true);
     }
+}
 
-    /// @notice Tests that `L2CrossDomainMessenger.baseGas` omits the EIP-7623 calldata floor so large
+/// @title L2CrossDomainMessenger_BaseGas_Test
+/// @notice Tests for `L2CrossDomainMessenger.baseGas`.
+contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit {
+    /// @notice Tests that `L2CrossDomainMessenger.baseGas` caps the EIP-7623 calldata floor so large
     ///         L2 -> L1 messages remain finalizable under EIP-7825's 16,777,216-gas L1 tx cap, while
-    ///         `L1CrossDomainMessenger.baseGas` still enforces the floor for L1 -> L2 deposits.
-    function test_baseGas_largeMessageOmitsEIP7623Floor_succeeds() external view {
+    ///         `L1CrossDomainMessenger.baseGas` still enforces the uncapped floor for L1 -> L2 deposits.
+    function test_baseGas_largeMessageCapsEIP7623Floor_succeeds() external view {
         bytes memory largeMessage = new bytes(350_016);
         uint64 l2BaseGas = l2CrossDomainMessenger.baseGas(largeMessage, 0);
         uint64 l1BaseGas = l1CrossDomainMessenger.baseGas(largeMessage, 0);
 
-        assertEq(l2BaseGas, 5_910_416, "L2 baseGas should omit EIP-7623 floor");
-        assertEq(l1BaseGas, 14_032_040, "L1 baseGas should retain EIP-7623 floor");
+        assertEq(l2BaseGas, 5_910_416, "L2 baseGas should cap EIP-7623 floor");
+        assertEq(l1BaseGas, 14_032_040, "L1 baseGas should retain uncapped EIP-7623 floor");
+    }
+
+    /// @notice Tests that `L2CrossDomainMessenger.baseGas` retains enough floor gas on ~48 KB messages
+    ///         so `L1CrossDomainMessenger.relayMessage` does not OOG after a gas-burning target call.
+    function test_baseGas_mediumMessagePreventsPostCallOOG_succeeds() external {
+        bytes memory mediumMessage = new bytes(48_000);
+        uint64 l2BaseGas = l2CrossDomainMessenger.baseGas(mediumMessage, 0);
+        assertEq(l2BaseGas, 1_951_400, "48 KB message should retain bounded floor");
+
+        address target = address(new GasBurner(type(uint32).max));
+        bytes memory encoded = Encoding.encodeCrossDomainMessage(
+            Encoding.encodeVersionedNonce({ _nonce: 0, _version: 1 }), alice, target, 0, 0, mediumMessage
+        );
+
+        vm.store(address(optimismPortal2), bytes32(uint256(50)), bytes32(abi.encode(address(l2CrossDomainMessenger))));
+        vm.prank(address(optimismPortal2));
+        (bool success,) = address(l1CrossDomainMessenger).call{ gas: l2BaseGas }(encoded);
+        assertTrue(success, "L1CrossDomainMessenger call should not OOG");
+        assertTrue(l1CrossDomainMessenger.failedMessages(keccak256(encoded)), "message should be marked failed");
     }
 }
