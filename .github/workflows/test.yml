@@ -69,7 +69,11 @@ jobs:
       - name: Validate ABI and storage layout snapshots
         run: |
           just snapshots-abi-storage-no-build
-          git diff --exit-code snapshots/abi snapshots/storageLayout
+          status=$(git status --porcelain --untracked-files=all -- snapshots/abi snapshots/storageLayout)
+          if [ -n "$status" ]; then
+            printf '%s\n' "$status"
+            exit 1
+          fi
 
       - name: Validate storage spacers
         run: just validate-spacers-no-build

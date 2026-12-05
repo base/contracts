@@ -264,9 +264,9 @@ validate-spacers: build validate-spacers-no-build
 # Runs all checks.
 check:
   @just lint-check \
+  size-check \
   snapshots-check-no-build \
-  validate-spacers-no-build \
-  size-check
+  validate-spacers-no-build
   go test ./...
 
 ########################################################
