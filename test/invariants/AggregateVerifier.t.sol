@@ -41,9 +41,11 @@ contract AggregateVerifier_Handler is BaseTest {
     mapping(AggregateVerifier => GameModel) private _models;
     bool private _teeNullified;
     bool private _zkNullified;
+    IDisputeGame public expectedAnchor;
 
     constructor() {
         super.setUp();
+        expectedAnchor = anchorStateRegistry.anchorGame();
         createGame(0, false, false);
         createGame(0, true, true);
     }
@@ -63,7 +65,7 @@ contract AggregateVerifier_Handler is BaseTest {
         }
         AggregateVerifier game = _createAggregateVerifierGame(
             CREATOR,
-            Claim.wrap(keccak256(abi.encode(games.length))),
+            Claim.wrap(keccak256(abi.encode("game", games.length))),
             start + SLOW_BLOCK_INTERVAL,
             parent,
             _generateProof(hex"01", _proofType(zk))
@@ -245,13 +247,11 @@ contract AggregateVerifier_Handler is BaseTest {
 
             assertTrue(anchorStateRegistry.isGameFinalized(candidate), "modeled finalized game is not finalized");
             (, uint256 anchorL2BlockNumber) = anchorStateRegistry.getAnchorRoot();
-            IDisputeGame expectedAnchor = anchorStateRegistry.anchorGame();
             if (anchorStateRegistry.isGameClaimValid(candidate) && game.l2SequenceNumber() > anchorL2BlockNumber) {
                 expectedAnchor = candidate;
             }
 
             game.closeGame();
-            assertEq(address(anchorStateRegistry.anchorGame()), address(expectedAnchor), "incorrect anchor after close");
             model.closed = true;
             return;
         }
@@ -367,6 +367,7 @@ contract AggregateVerifier_Invariants is Test {
             AggregateVerifier_Handler.GameModel memory model = handler.modelFor(game);
             assertEq(game.bondRecipient(), model.recipient, "incorrect bond recipient");
             assertFalse(game.bondClaimed() && !game.bondUnlocked(), "claim must follow unlock");
+            assertEq(game.bondUnlocked(), model.unlockedAt != 0, "incorrect bond unlock flag");
             assertEq(model.payouts, game.bondClaimed() ? 1 : 0, "bond must pay exactly once when claimed");
             uint256 paid = game.bondClaimed() ? handler.FUNDED_BOND() : 0;
             bool creatorRecipient = model.recipient == game.gameCreator();
@@ -386,6 +387,11 @@ contract AggregateVerifier_Invariants is Test {
                 assertEq(uint8(AggregateVerifier(parent).status()), uint8(GameStatus.DEFENDER_WINS), "invalid parent");
             }
         }
+    }
+
+    function invariant_anchor_changesOnlyOnEligibleClose() public view {
+        IDisputeGame anchor = handler.games(0).anchorStateRegistry().anchorGame();
+        assertEq(address(anchor), address(handler.expectedAnchor()), "anchor changed outside an eligible close");
     }
 
     function invariant_expectedResolution_matchesDeadlineModel() public view {
