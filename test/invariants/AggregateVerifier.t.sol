@@ -5,7 +5,12 @@ import { Test } from "lib/forge-std/src/Test.sol";
 
 import { AggregateVerifier } from "src/L1/proofs/AggregateVerifier.sol";
 import { BaseTest } from "test/L1/proofs/BaseTest.t.sol";
-import { ClaimAlreadyResolved, NoCreditToClaim } from "src/libraries/bridge/Errors.sol";
+import {
+    ClaimAlreadyResolved,
+    GameNotFinalized,
+    GameNotResolved,
+    NoCreditToClaim
+} from "src/libraries/bridge/Errors.sol";
 import { Claim } from "src/libraries/bridge/LibUDT.sol";
 import { GameStatus } from "src/libraries/bridge/Types.sol";
 
@@ -32,6 +37,8 @@ contract AggregateVerifier_Handler is BaseTest {
     address internal immutable CREATOR = makeAddr("creator");
     AggregateVerifier[] public games;
     mapping(AggregateVerifier => GameModel) private _models;
+    bool private _teeNullified;
+    bool private _zkNullified;
 
     constructor() {
         super.setUp();
@@ -40,8 +47,8 @@ contract AggregateVerifier_Handler is BaseTest {
     }
 
     function createGame(uint256 seed, bool child, bool zk) public {
-        if (games.length == 12 || (teeVerifier.nullified() && zkVerifier.nullified())) return;
-        if (zk ? zkVerifier.nullified() : teeVerifier.nullified()) zk = !zk;
+        if (games.length == 12 || (_teeNullified && _zkNullified)) return;
+        if (zk ? _zkNullified : _teeNullified) zk = !zk;
 
         address parent = address(anchorStateRegistry);
         uint256 start = currentL2BlockNumber;
@@ -66,10 +73,14 @@ contract AggregateVerifier_Handler is BaseTest {
         model.recipient = CREATOR;
         if (zk) model.zkProver = CREATOR;
         else model.teeProver = CREATOR;
+        if (parent != address(anchorStateRegistry)) {
+            assertEq(game.startingRootHash().raw(), AggregateVerifier(parent).rootClaim().raw(), "child root mismatch");
+            assertEq(game.startingBlockNumber(), start, "child sequence number mismatch");
+        }
     }
 
     function prove(uint256 seed, bool zk) external {
-        if (zk ? zkVerifier.nullified() : teeVerifier.nullified()) return;
+        if (zk ? _zkNullified : _teeNullified) return;
         for (uint256 i; i < games.length; i++) {
             AggregateVerifier game = _pick(seed, i);
             if (game.status() != GameStatus.IN_PROGRESS || game.gameOver()) continue;
@@ -85,7 +96,7 @@ contract AggregateVerifier_Handler is BaseTest {
     }
 
     function challenge(uint256 seed, uint256 rootSeed) external {
-        if (zkVerifier.nullified()) return;
+        if (_zkNullified) return;
         for (uint256 i; i < games.length; i++) {
             AggregateVerifier game = _pick(seed, i);
             if (game.status() != GameStatus.IN_PROGRESS || _parentStatus(game) == GameStatus.CHALLENGER_WINS) continue;
@@ -104,7 +115,7 @@ contract AggregateVerifier_Handler is BaseTest {
 
     function nullify(uint256 seed, uint256 rootSeed, bool zk) external {
         // Nullification disables that verifier for all games. Leave room for normal proof and dispute sequences.
-        if (games.length < 4 || rootSeed % 4 != 0 || (zk ? zkVerifier.nullified() : teeVerifier.nullified())) return;
+        if (games.length < 4 || rootSeed % 4 != 0 || (zk ? _zkNullified : _teeNullified)) return;
         for (uint256 i; i < games.length; i++) {
             AggregateVerifier game = _pick(seed, i);
             if (game.status() != GameStatus.IN_PROGRESS) continue;
@@ -116,11 +127,15 @@ contract AggregateVerifier_Handler is BaseTest {
             bytes32 root = game.intermediateOutputRoot(index);
             game.nullify(_proof(zk), index, counter == 0 ? root ^ bytes32(uint256(1)) : root);
             if (zk) {
+                _zkNullified = true;
                 model.zkProver = address(0);
                 model.challengedIndexPlusOne = 0;
             } else {
+                _teeNullified = true;
                 model.teeProver = address(0);
             }
+            assertEq(teeVerifier.nullified(), _teeNullified, "incorrect TEE verifier nullification");
+            assertEq(zkVerifier.nullified(), _zkNullified, "incorrect ZK verifier nullification");
             _resetDeadline(game);
             return;
         }
@@ -142,8 +157,8 @@ contract AggregateVerifier_Handler is BaseTest {
                 game.resolve();
                 return;
             }
-            bool refutesTee = model.teeProver != address(0) && teeVerifier.nullified();
-            bool refutesZk = model.zkProver != address(0) && zkVerifier.nullified();
+            bool refutesTee = model.teeProver != address(0) && _teeNullified;
+            bool refutesZk = model.zkProver != address(0) && _zkNullified;
             if (parent == GameStatus.DEFENDER_WINS && !refutesTee && !refutesZk) {
                 bool deadlineReached = block.timestamp >= model.deadline;
                 assertEq(game.gameOver(), deadlineReached, "game over does not match modeled deadline");
@@ -166,11 +181,15 @@ contract AggregateVerifier_Handler is BaseTest {
                     ? GameStatus.CHALLENGER_WINS
                     : GameStatus.DEFENDER_WINS;
                 if (challenged) model.recipient = model.zkProver;
+                vm.expectRevert(GameNotResolved.selector);
+                game.closeGame();
                 game.resolve();
                 assertEq(uint8(game.status()), uint8(expected), "eligible game resolved to wrong status");
                 model.terminalStatus = expected;
                 vm.expectRevert(ClaimAlreadyResolved.selector);
                 game.resolve();
+                vm.expectRevert(GameNotFinalized.selector);
+                game.closeGame();
             }
             return;
         }
