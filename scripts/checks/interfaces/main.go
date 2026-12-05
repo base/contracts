@@ -20,7 +20,7 @@ func normalizeInternalType(internalType string) string {
 	return internalTypeRegex.ReplaceAllString(internalType, "$1 I$2")
 }
 
-// excludeContracts is a list of contracts whose interfaces do not need to match perfectly.
+// excludeContracts lists interfaces that do not need to match their corresponding contract's ABI.
 var excludeContracts = []string{
 	"IProxy", "IEIP712", "IEAS", "ISchemaResolver", "ISchemaRegistry",
 
@@ -95,10 +95,6 @@ func main() {
 
 func processFile(artifactPath string) (*common.Void, []error) {
 	contractName := contractNameFromArtifactPath(artifactPath)
-	if slices.Contains(excludeContracts, contractName) {
-		return nil, nil
-	}
-
 	artifact, err := readArtifact(artifactPath)
 	if err != nil {
 		return nil, []error{fmt.Errorf("failed to read artifact: %w", err)}
@@ -153,6 +149,10 @@ func processFile(artifactPath string) (*common.Void, []error) {
 
 	if semver != "solidity^0.8.0" {
 		return nil, []error{fmt.Errorf("%s: interface does not have correct compiler version (MUST be exactly solidity ^0.8.0)", contractName)}
+	}
+
+	if slices.Contains(excludeContracts, contractName) {
+		return nil, nil
 	}
 
 	contractBasename := contractName[1:]
