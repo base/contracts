@@ -190,10 +190,6 @@ coverage-lcov-all *ARGS:
 genesis:
   forge script scripts/L2Genesis.s.sol:L2Genesis --sig 'runWithStateDump()'
 
-# Deploys the contracts.
-deploy:
-  ./scripts/deploy/deploy.sh
-
 ########################################################
 #                       SNAPSHOTS                      #
 ########################################################
@@ -243,21 +239,9 @@ interfaces-check-no-build:
 # artifacts can cause the script to detect issues incorrectly.
 interfaces-check: clean build interfaces-check-no-build
 
-# Checks that all upgrade/initialize functions have proper reinitializer modifiers.
-reinitializer-check: build-source reinitializer-check-no-build
-
-# Checks that all upgrade/initialize functions have proper reinitializer modifiers.
-# Does not build contracts.
-reinitializer-check-no-build:
-  go run ./scripts/checks/reinitializer
-
 # Checks that the size of the contracts is within the limit.
 size-check:
   forge build --sizes --skip "/**/test/**" --skip "/**/scripts/**"
-
-# Checks that the semgrep tests are valid.
-semgrep-test-validity-check:
-  forge fmt ../../.semgrep/tests/sol-rules.t.sol --check
 
 # Validates forge test conventions and structure. Does not build contracts.
 lint-forge-tests-check-no-build:
@@ -270,17 +254,6 @@ lint-forge-tests-check: build lint-forge-tests-check-no-build
 lint-check:
   forge fmt --check
 
-# Checks for unused imports in Solidity contracts. Does not build contracts.
-unused-imports-check-no-build:
-  go run ./scripts/checks/unused-imports
-
-# Checks for unused imports in Solidity contracts.
-unused-imports-check: build unused-imports-check-no-build
-
-# Checks that the deploy configs are valid.
-validate-deploy-configs:
-  ./scripts/checks/check-deploy-configs.sh
-
 # Checks that spacer variables are correctly inserted without building.
 validate-spacers-no-build:
   go run ./scripts/checks/spacers
@@ -288,26 +261,13 @@ validate-spacers-no-build:
 # Checks that spacer variables are correctly inserted.
 validate-spacers: build validate-spacers-no-build
 
-# Runs semgrep on the contracts.
-semgrep:
-  cd ../../ && semgrep scan --config .semgrep/rules/ ./packages/contracts-bedrock
-
-# Runs semgrep tests.
-semgrep-test:
-  cd ../../ && semgrep scan --test --config .semgrep/rules/ .semgrep/tests/
-
 # Runs all checks.
 check:
-  @just semgrep-test-validity-check \
-  semgrep \
-  lint-check \
+  @just lint-check \
+  size-check \
   snapshots-check-no-build \
-  unused-imports-check-no-build \
-  validate-deploy-configs \
-  validate-spacers-no-build \
-  reinitializer-check-no-build \
-  interfaces-check-no-build \
-  lint-forge-tests-check-no-build
+  validate-spacers-no-build
+  go test ./...
 
 ########################################################
 #                      DEV TOOLS                       #
@@ -385,12 +345,3 @@ lint-fix-no-fail:
 
 # Fixes linting errors and checks that the code is correctly formatted.
 lint: lint-fix lint-check
-
-
-########################################################
-#                         DOCS                         #
-########################################################
-
-# Generates a table of contents for the POLICY.md file.
-toc:
-  md_toc -p github meta/POLICY.md

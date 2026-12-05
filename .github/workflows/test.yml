@@ -53,11 +53,30 @@ jobs:
         run: just forge-build
         id: build
 
+      - name: Run Go tests
+        run: go test ./...
+
+      - name: Check contract sizes
+        run: just size-check
+
       - name: Validate semver-lock
         id: semver-lock
         run: |
           just semver-lock
           git diff --exit-code snapshots/semver-lock.json
+
+      # semver-lock force-builds only production sources for these artifact checks.
+      - name: Validate ABI and storage layout snapshots
+        run: |
+          just snapshots-abi-storage-no-build
+          status=$(git status --porcelain --untracked-files=all -- snapshots/abi snapshots/storageLayout)
+          if [ -n "$status" ]; then
+            printf '%s\n' "$status"
+            exit 1
+          fi
+
+      - name: Validate storage spacers
+        run: just validate-spacers-no-build
 
       - name: Run Forge tests
         run: just test
