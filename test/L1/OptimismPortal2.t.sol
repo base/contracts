@@ -37,7 +37,7 @@ abstract contract OptimismPortal2_TestInit is DisputeGameFactory_TestInit {
     address depositor;
 
     Types.WithdrawalTransaction _defaultTx;
-    IAggregateVerifier game;
+    IDisputeGame game;
     uint256 _proposedGameIndex;
     uint256 _proposedBlockNumber;
     bytes32 _stateRoot;
@@ -122,13 +122,13 @@ abstract contract OptimismPortal2_TestInit is DisputeGameFactory_TestInit {
         _proposedGameIndex = disputeGameFactory.gameCount() - 1;
 
         // Warp beyond the resolution delay.
-        vm.warp(game.expectedResolution().raw() + 1 seconds);
+        vm.warp(IAggregateVerifier(address(game)).expectedResolution().raw() + 1 seconds);
 
         // Fund the portal so that we can withdraw ETH.
         vm.deal(address(optimismPortal2), 0xFFFFFFFF);
     }
 
-    function _createDisputeGame(Claim _rootClaim, uint256 _salt) internal returns (IAggregateVerifier game_) {
+    function _createDisputeGame(Claim _rootClaim, uint256 _salt) internal returns (IDisputeGame game_) {
         AggregateVerifier gameImpl = AggregateVerifier(address(disputeGameFactory.gameImpls(respectedGameType)));
         bytes memory intermediateRoots =
             _generateIntermediateRoots(_rootClaim, _salt, gameImpl.intermediateOutputRootsCount());
@@ -137,12 +137,8 @@ abstract contract OptimismPortal2_TestInit is DisputeGameFactory_TestInit {
             uint8(AggregateVerifier.ProofType.TEE), blockhash(block.number - 1), block.number - 1, bytes32(0)
         );
 
-        game_ = IAggregateVerifier(
-            payable(address(
-                    disputeGameFactory.createWithInitData{ value: disputeGameFactory.initBonds(respectedGameType) }(
-                        respectedGameType, _rootClaim, extraData, proof
-                    )
-                ))
+        game_ = disputeGameFactory.createWithInitData{ value: disputeGameFactory.initBonds(respectedGameType) }(
+            respectedGameType, _rootClaim, extraData, proof
         );
     }
 
@@ -802,12 +798,12 @@ contract OptimismPortal2_FinalizeWithdrawalTransaction_Test is OptimismPortal2_T
             latestBlockhash: bytes32(uint256(0))
         });
 
-        IAggregateVerifier gameNoData = _createDisputeGame(Claim.wrap(outputRootNoData), 0);
+        IDisputeGame gameNoData = _createDisputeGame(Claim.wrap(outputRootNoData), 0);
 
         uint256 proposedGameIndexNoData = disputeGameFactory.gameCount() - 1;
 
         // Warp beyond the resolution delay.
-        vm.warp(gameNoData.expectedResolution().raw() + 1 seconds);
+        vm.warp(IAggregateVerifier(address(gameNoData)).expectedResolution().raw() + 1 seconds);
 
         vm.deal(address(optimismPortal2), 0xFFFFFFFF);
 

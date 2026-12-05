@@ -20,7 +20,7 @@ func normalizeInternalType(internalType string) string {
 	return internalTypeRegex.ReplaceAllString(internalType, "$1 I$2")
 }
 
-// excludeContracts is a list of contracts whose interfaces do not need to match perfectly.
+// excludeContracts lists interfaces that do not need to match their corresponding contract's ABI.
 var excludeContracts = []string{
 	"IProxy", "IEIP712", "IEAS", "ISchemaResolver", "ISchemaRegistry",
 
@@ -28,16 +28,24 @@ var excludeContracts = []string{
 	// since any change to their functions changes the interface ID and strands existing tokens.
 	"IOptimismMintableERC20",
 
-	// TODO: Interfaces that need to be fixed
-	"IInitializable", "IResolvedDelegateProxy",
+	// Dispute game initialization hooks, unrelated to the OpenZeppelin Initializable ABI.
+	"IInitializable",
+	// Declares receive(); the implementation accepts ETH via its payable fallback.
+	"IResolvedDelegateProxy",
+
+	// Implementations inherit these interfaces and declare extra errors; adding those here would redeclare them.
+	"ICBMulticall", "IVerifier",
 }
 
 // excludeSourceContracts is a list of contracts that are allowed to not have interfaces
 var excludeSourceContracts = []string{
 	"CrossDomainMessengerLegacySpacer0", "CrossDomainMessengerLegacySpacer1",
 
-	// FIXME
-	"WETH",
+	// Concrete contracts without dedicated interfaces.
+	"BalanceTracker", "FeeDisburser", "TEEVerifier", "WETH", "ZKVerifier",
+
+	// Abstract mixins.
+	"OwnableManagedUpgradeable", "ProxyAdminOwnedBase",
 }
 
 type ContractDefinition struct {
@@ -87,13 +95,14 @@ func main() {
 
 func processFile(artifactPath string) (*common.Void, []error) {
 	contractName := contractNameFromArtifactPath(artifactPath)
-	if slices.Contains(excludeContracts, contractName) {
-		return nil, nil
-	}
-
 	artifact, err := readArtifact(artifactPath)
 	if err != nil {
 		return nil, []error{fmt.Errorf("failed to read artifact: %w", err)}
+	}
+
+	absPath := artifact.AST.AbsolutePath
+	if !strings.HasPrefix(absPath, "src/") && !strings.HasPrefix(absPath, "interfaces/") {
+		return nil, nil
 	}
 
 	contractDef := getContractDefinition(artifact, contractName)
@@ -106,7 +115,6 @@ func processFile(artifactPath string) (*common.Void, []error) {
 			return nil, nil
 		}
 
-		absPath := artifact.AST.AbsolutePath
 		if !strings.HasPrefix(absPath, "src/") {
 			return nil, nil
 		}
@@ -141,6 +149,10 @@ func processFile(artifactPath string) (*common.Void, []error) {
 
 	if semver != "solidity^0.8.0" {
 		return nil, []error{fmt.Errorf("%s: interface does not have correct compiler version (MUST be exactly solidity ^0.8.0)", contractName)}
+	}
+
+	if slices.Contains(excludeContracts, contractName) {
+		return nil, nil
 	}
 
 	contractBasename := contractName[1:]

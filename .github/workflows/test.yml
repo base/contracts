@@ -53,6 +53,9 @@ jobs:
         run: just forge-build
         id: build
 
+      - name: Run interfaces check
+        run: just interfaces-check-no-build
+
       - name: Validate semver-lock
         id: semver-lock
         run: |
