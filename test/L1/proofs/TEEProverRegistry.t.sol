@@ -28,6 +28,21 @@ contract MockAggregateVerifierForRegistry {
     }
 }
 
+contract MockAggregateVerifierCheckingGameType {
+    TEEProverRegistry private immutable _registry;
+    GameType private immutable _expectedGameType;
+
+    constructor(TEEProverRegistry registry, GameType expectedGameType) {
+        _registry = registry;
+        _expectedGameType = expectedGameType;
+    }
+
+    function TEE_IMAGE_HASH() external view returns (bytes32) {
+        if (GameType.unwrap(_registry.gameType()) != GameType.unwrap(_expectedGameType)) return bytes32(0);
+        return bytes32(uint256(1));
+    }
+}
+
 contract MockDisputeGameFactoryForRegistry {
     IDisputeGame internal immutable _impl;
 
@@ -67,6 +82,7 @@ contract TEEProverRegistryTest is Test {
     event SignerRegistered(address indexed signer);
     event SignerDeregistered(address indexed signer);
     event ProposerSet(address indexed proposer, bool isValid);
+    event GameTypeUpdated(GameType gameType);
 
     function setUp() public {
         owner = makeAddr("owner");
@@ -168,6 +184,16 @@ contract TEEProverRegistryTest is Test {
 
     function test_setGameType_validImageHash_succeeds() public {
         GameType newGameType = GameType.wrap(622);
+        MockAggregateVerifierCheckingGameType verifier =
+            new MockAggregateVerifierCheckingGameType(teeProverRegistry, TEST_GAME_TYPE);
+        vm.mockCall(
+            address(teeProverRegistry.DISPUTE_GAME_FACTORY()),
+            abi.encodeCall(IDisputeGameFactory.gameImpls, (newGameType)),
+            abi.encode(address(verifier))
+        );
+
+        vm.expectEmit(address(teeProverRegistry));
+        emit GameTypeUpdated(newGameType);
 
         vm.prank(owner);
         teeProverRegistry.setGameType(newGameType);
