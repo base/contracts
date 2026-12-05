@@ -87,9 +87,14 @@ contract AggregateVerifier_Handler is BaseTest {
         if (zk ? _zkNullified : _teeNullified) return;
         for (uint256 i; i < games.length; i++) {
             AggregateVerifier game = _pick(seed, i);
-            if (game.status() != GameStatus.IN_PROGRESS || game.gameOver()) continue;
+            if (game.status() != GameStatus.IN_PROGRESS) continue;
             GameModel storage model = _models[game];
             if ((zk ? model.zkProver : model.teeProver) != address(0)) continue;
+            if (block.timestamp >= model.deadline) {
+                vm.expectRevert(AggregateVerifier.GameOver.selector);
+                _provideProof(game, zk ? ZK_PROVER : TEE_PROVER, _proof(zk));
+                return;
+            }
             _provideProof(game, zk ? ZK_PROVER : TEE_PROVER, _proof(zk));
             if (zk) model.zkProver = ZK_PROVER;
             else model.teeProver = TEE_PROVER;
