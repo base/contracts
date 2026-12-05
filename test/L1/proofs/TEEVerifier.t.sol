@@ -118,6 +118,13 @@ contract TEEVerifierTest is Test {
         verifier.verify(shortProof, IMAGE_ID, TEST_JOURNAL);
     }
 
+    function test_verify_overlongProof_reverts() public {
+        bytes memory proofBytes = bytes.concat(_proofFor(PROPOSER, SIGNER_PRIVATE_KEY, TEST_JOURNAL), hex"00");
+
+        vm.expectRevert(TEEVerifier.InvalidProofFormat.selector);
+        verifier.verify(proofBytes, IMAGE_ID, TEST_JOURNAL);
+    }
+
     function testConstants() public view {
         assertEq(address(verifier.TEE_PROVER_REGISTRY()), address(teeProverRegistry));
     }

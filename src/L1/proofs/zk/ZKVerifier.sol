@@ -3,6 +3,7 @@ pragma solidity 0.8.15;
 
 import { IAnchorStateRegistry } from "interfaces/L1/proofs/IAnchorStateRegistry.sol";
 import { ISP1Verifier } from "interfaces/L1/proofs/zk/ISP1Verifier.sol";
+import { ISemver } from "interfaces/universal/ISemver.sol";
 import { Verifier } from "../Verifier.sol";
 
 /// @title ZKVerifier
@@ -11,7 +12,7 @@ import { Verifier } from "../Verifier.sol";
 ///      The AggregateVerifier passes (proofBytes, imageId=ZK_IMAGE_HASH, journal=keccak256(publicInputs)).
 ///      This contract re-encodes the journal as SP1 public values and forwards the proof to the
 ///      SP1 verifier gateway, using imageId as the program verification key.
-contract ZKVerifier is Verifier {
+contract ZKVerifier is Verifier, ISemver {
     /// @notice The SP1 verifier gateway contract.
     ISP1Verifier public immutable SP1_VERIFIER;
 
@@ -41,8 +42,8 @@ contract ZKVerifier is Verifier {
         return true;
     }
 
-    /// @custom:semver 0.1.0
+    /// @custom:semver 0.1.1
     function version() public pure virtual returns (string memory) {
-        return "0.1.0";
+        return "0.1.1";
     }
 }

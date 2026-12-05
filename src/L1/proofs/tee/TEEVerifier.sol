@@ -65,7 +65,7 @@ contract TEEVerifier is Verifier, ISemver {
         notNullified
         returns (bool)
     {
-        if (proofBytes.length < 85) revert InvalidProofFormat();
+        if (proofBytes.length != 85) revert InvalidProofFormat();
 
         address proposer = address(bytes20(proofBytes[0:20]));
         bytes calldata signature = proofBytes[20:85];
@@ -99,8 +99,8 @@ contract TEEVerifier is Verifier, ISemver {
     }
 
     /// @notice Semantic version.
-    /// @custom:semver 0.2.0
+    /// @custom:semver 0.2.1
     function version() public pure virtual returns (string memory) {
-        return "0.2.0";
+        return "0.2.1";
     }
 }

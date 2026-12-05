@@ -40,16 +40,16 @@
     "sourceCodeHash": "0x7f3c5c00b0eaca0a6f475a70fb5401f7db9bfaaf634849aec79202a40c30253b"
   },
   "src/L1/proofs/tee/TEEProverRegistry.sol:TEEProverRegistry": {
-    "initCodeHash": "0x380af47d78626bd0af4bb45769a9c184d6ea22adf60877ea9765129a28a3ffd6",
-    "sourceCodeHash": "0x463d71d1cd9a4e912a936d2e329959c89a2f37e76b8cf9e759a2457f12909c1b"
+    "initCodeHash": "0x7d7c32fdda79a3f3ab5fa35200e10f031a821d12147ce01422074534c3c3101c",
+    "sourceCodeHash": "0x850ee483e5596fd0afc3c5218b344838498169c8091b559ff5e9cd2f3a107723"
   },
   "src/L1/proofs/tee/TEEVerifier.sol:TEEVerifier": {
-    "initCodeHash": "0x655576cc21cc5c603d55fb4dd2a2f0ef57b11deeaabd3e539b0a70a5f7e2c9af",
-    "sourceCodeHash": "0x6c1d839e48cc8497af7b0d74a9566e76000599b14d7db7b3163a69e774a91bb3"
+    "initCodeHash": "0x755953ad9f7f523b401a8c2abe6c07039592aa8ebdcbf72730905d03a4f4af89",
+    "sourceCodeHash": "0x0b68826e60cc4ed988be86c700665477ee75d68c47bb8e0f20f608dd55f8e482"
   },
   "src/L1/proofs/zk/ZKVerifier.sol:ZKVerifier": {
-    "initCodeHash": "0xcdc5bd5fa8ffad76358b8f34a53b8c0cb36540176c31f82d52546373d0bd5245",
-    "sourceCodeHash": "0xf90e23a22c2e31d6bb11f9a8a9f7cb1c4eb0f20600d2d9aebf87023d1779972c"
+    "initCodeHash": "0x54c0b734ce168c4478fe8adcd051428491c861da8399deda09c3e0fa3bba3ebf",
+    "sourceCodeHash": "0x0b7bf2dc3cc74366f3f85dee6fd66fb7da0e9f6507e35c2ea8bb28f9ad60550a"
   },
   "src/L2/BaseFeeVault.sol:BaseFeeVault": {
     "initCodeHash": "0x812f8ec3945f0b2e2a9615cd7c5cdd60dbe8927f41e606cb2bd488c5e6dec02a",
