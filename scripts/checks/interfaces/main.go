@@ -28,16 +28,24 @@ var excludeContracts = []string{
 	// since any change to their functions changes the interface ID and strands existing tokens.
 	"IOptimismMintableERC20",
 
-	// TODO: Interfaces that need to be fixed
-	"IInitializable", "IResolvedDelegateProxy",
+	// Dispute game initialization hooks, unrelated to the OpenZeppelin Initializable ABI.
+	"IInitializable",
+	// Declares receive(); the implementation accepts ETH via its payable fallback.
+	"IResolvedDelegateProxy",
+
+	// Implementations inherit these interfaces and declare extra errors; adding those here would redeclare them.
+	"ICBMulticall", "IVerifier",
 }
 
 // excludeSourceContracts is a list of contracts that are allowed to not have interfaces
 var excludeSourceContracts = []string{
 	"CrossDomainMessengerLegacySpacer0", "CrossDomainMessengerLegacySpacer1",
 
-	// FIXME
-	"WETH",
+	// Concrete contracts without dedicated interfaces.
+	"BalanceTracker", "FeeDisburser", "TEEVerifier", "WETH", "ZKVerifier",
+
+	// Abstract mixins.
+	"OwnableManagedUpgradeable", "ProxyAdminOwnedBase",
 }
 
 type ContractDefinition struct {
@@ -96,6 +104,11 @@ func processFile(artifactPath string) (*common.Void, []error) {
 		return nil, []error{fmt.Errorf("failed to read artifact: %w", err)}
 	}
 
+	absPath := artifact.AST.AbsolutePath
+	if !strings.HasPrefix(absPath, "src/") && !strings.HasPrefix(absPath, "interfaces/") {
+		return nil, nil
+	}
+
 	contractDef := getContractDefinition(artifact, contractName)
 	if contractDef == nil {
 		return nil, nil
@@ -106,7 +119,6 @@ func processFile(artifactPath string) (*common.Void, []error) {
 			return nil, nil
 		}
 
-		absPath := artifact.AST.AbsolutePath
 		if !strings.HasPrefix(absPath, "src/") {
 			return nil, nil
 		}
