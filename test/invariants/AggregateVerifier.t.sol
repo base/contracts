@@ -24,7 +24,9 @@ contract AggregateVerifier_Handler is BaseTest {
         address zkProver;
         uint256 challengedIndexPlusOne;
         GameStatus terminalStatus;
+        uint256 resolvedAt;
         address recipient;
+        uint256 unlockedAt;
         uint256 payouts;
         uint256 creatorPaid;
         uint256 zkPaid;
@@ -186,6 +188,7 @@ contract AggregateVerifier_Handler is BaseTest {
                 game.resolve();
                 assertEq(uint8(game.status()), uint8(expected), "eligible game resolved to wrong status");
                 model.terminalStatus = expected;
+                model.resolvedAt = block.timestamp;
                 vm.expectRevert(ClaimAlreadyResolved.selector);
                 game.resolve();
                 vm.expectRevert(GameNotFinalized.selector);
@@ -212,8 +215,8 @@ contract AggregateVerifier_Handler is BaseTest {
             }
             if (game.bondUnlocked()) {
                 (, uint256 unlockedAt) = delayedWETH.withdrawals(address(game), model.recipient);
-                assertGt(unlockedAt, 0, "missing withdrawal for modeled recipient");
-                if (block.timestamp < unlockedAt + DELAYED_WETH_DELAY) continue;
+                assertEq(unlockedAt, model.unlockedAt, "withdrawal timestamp changed while pending");
+                if (block.timestamp < model.unlockedAt + DELAYED_WETH_DELAY) continue;
                 _claim(game, model);
                 assertTrue(game.bondClaimed(), "matured claim must pay the bond");
                 vm.expectRevert(NoCreditToClaim.selector);
@@ -225,6 +228,7 @@ contract AggregateVerifier_Handler is BaseTest {
                 (uint256 amount, uint256 unlockedAt) = delayedWETH.withdrawals(address(game), model.recipient);
                 assertEq(amount, FUNDED_BOND, "incorrect withdrawal amount for modeled recipient");
                 assertEq(unlockedAt, block.timestamp, "incorrect withdrawal timestamp for modeled recipient");
+                model.unlockedAt = unlockedAt;
             }
             return;
         }
@@ -234,10 +238,12 @@ contract AggregateVerifier_Handler is BaseTest {
         for (uint256 i; i < games.length; i++) {
             AggregateVerifier game = _pick(seed, i);
             IDisputeGame candidate = IDisputeGame(address(game));
-            if (_models[game].closed || !anchorStateRegistry.isGameFinalized(candidate)) {
+            GameModel storage model = _models[game];
+            if (model.closed || model.resolvedAt == 0 || block.timestamp <= model.resolvedAt + FINALITY_DELAY) {
                 continue;
             }
 
+            assertTrue(anchorStateRegistry.isGameFinalized(candidate), "modeled finalized game is not finalized");
             (, uint256 anchorL2BlockNumber) = anchorStateRegistry.getAnchorRoot();
             IDisputeGame expectedAnchor = anchorStateRegistry.anchorGame();
             if (anchorStateRegistry.isGameClaimValid(candidate) && game.l2SequenceNumber() > anchorL2BlockNumber) {
@@ -246,7 +252,7 @@ contract AggregateVerifier_Handler is BaseTest {
 
             game.closeGame();
             assertEq(address(anchorStateRegistry.anchorGame()), address(expectedAnchor), "incorrect anchor after close");
-            _models[game].closed = true;
+            model.closed = true;
             return;
         }
     }
@@ -351,7 +357,7 @@ contract AggregateVerifier_Invariants is Test {
             GameStatus status = game.status();
             GameStatus terminalStatus = handler.modelFor(game).terminalStatus;
             assertEq(uint8(status), uint8(terminalStatus), "terminal status must not change");
-            assertEq(game.resolvedAt().raw() == 0, status == GameStatus.IN_PROGRESS, "resolution timestamp mismatch");
+            assertEq(game.resolvedAt().raw(), handler.modelFor(game).resolvedAt, "resolution timestamp changed");
         }
     }
 
