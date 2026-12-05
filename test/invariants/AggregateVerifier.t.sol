@@ -5,7 +5,7 @@ import { Test } from "lib/forge-std/src/Test.sol";
 
 import { AggregateVerifier } from "src/L1/proofs/AggregateVerifier.sol";
 import { BaseTest } from "test/L1/proofs/BaseTest.t.sol";
-import { ClaimAlreadyResolved } from "src/libraries/bridge/Errors.sol";
+import { ClaimAlreadyResolved, NoCreditToClaim } from "src/libraries/bridge/Errors.sol";
 import { Claim } from "src/libraries/bridge/LibUDT.sol";
 import { GameStatus } from "src/libraries/bridge/Types.sol";
 
@@ -13,6 +13,7 @@ import { IDisputeGame } from "interfaces/L1/proofs/IDisputeGame.sol";
 
 contract AggregateVerifier_Handler is BaseTest {
     struct GameModel {
+        uint256 createdAt;
         uint256 deadline;
         address teeProver;
         address zkProver;
@@ -60,7 +61,8 @@ contract AggregateVerifier_Handler is BaseTest {
         );
         games.push(game);
         GameModel storage model = _models[game];
-        model.deadline = vm.getBlockTimestamp() + game.SLOW_FINALIZATION_DELAY();
+        model.createdAt = vm.getBlockTimestamp();
+        model.deadline = model.createdAt + game.SLOW_FINALIZATION_DELAY();
         model.recipient = CREATOR;
         if (zk) model.zkProver = CREATOR;
         else model.teeProver = CREATOR;
@@ -180,7 +182,7 @@ contract AggregateVerifier_Handler is BaseTest {
             if (game.bondClaimed()) continue;
             GameModel storage model = _models[game];
             if (model.deadline == type(uint64).max) {
-                if (block.timestamp < game.createdAt().raw() + 14 days) {
+                if (block.timestamp < model.createdAt + 14 days) {
                     vm.expectRevert(AggregateVerifier.GameNotOver.selector);
                     game.claimCredit();
                     assertFalse(game.bondUnlocked(), "early proofless claim must not unlock the bond");
@@ -193,11 +195,12 @@ contract AggregateVerifier_Handler is BaseTest {
                 (, uint256 unlockedAt) = delayedWETH.withdrawals(address(game), model.recipient);
                 assertGt(unlockedAt, 0, "missing withdrawal for modeled recipient");
                 if (block.timestamp < unlockedAt + DELAYED_WETH_DELAY) continue;
-                _claim(game, model, false);
+                _claim(game, model);
                 assertTrue(game.bondClaimed(), "matured claim must pay the bond");
-                _claim(game, model, true);
+                vm.expectRevert(NoCreditToClaim.selector);
+                game.claimCredit();
             } else {
-                _claim(game, model, false);
+                _claim(game, model);
                 assertTrue(game.bondUnlocked(), "first claim must unlock the bond");
                 assertFalse(game.bondClaimed(), "first claim must not pay the bond");
                 (uint256 amount, uint256 unlockedAt) = delayedWETH.withdrawals(address(game), model.recipient);
@@ -237,15 +240,11 @@ contract AggregateVerifier_Handler is BaseTest {
         return _models[game];
     }
 
-    function _claim(AggregateVerifier game, GameModel storage model, bool retry) private {
+    function _claim(AggregateVerifier game, GameModel storage model) private {
         uint256 creatorBefore = CREATOR.balance;
         uint256 zkBefore = ZK_PROVER.balance;
         uint256 teeBefore = TEE_PROVER.balance;
-        if (retry) {
-            try game.claimCredit() { } catch { }
-        } else {
-            game.claimCredit();
-        }
+        game.claimCredit();
         if (CREATOR.balance != creatorBefore || ZK_PROVER.balance != zkBefore || TEE_PROVER.balance != teeBefore) {
             model.payouts++;
             model.creatorPaid += CREATOR.balance - creatorBefore;
