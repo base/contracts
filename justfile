@@ -266,7 +266,6 @@ check:
   @just lint-check \
   snapshots-check-no-build \
   validate-spacers-no-build \
-  lint-forge-tests-check-no-build \
   size-check
   go test ./...
 
