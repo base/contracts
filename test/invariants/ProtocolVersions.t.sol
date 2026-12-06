@@ -32,9 +32,11 @@ contract ProtocolVersions_Invariant_Harness {
         bytes32 scheduleId;
     }
 
-    uint256 private constant MAX_WINDOW_OBSERVATIONS = 16;
-    uint256 private constant MAX_UPGRADES = 12;
+    uint256 private constant MAX_WINDOW_OBSERVATIONS = 6;
+    uint256 private constant MAX_UPGRADES = 10;
+    uint64 private constant MAX_SCHEDULE_HORIZON = 5 days;
     address private constant UNAUTHORIZED = address(0xBAD);
+    address private constant ALT_UNAUTHORIZED = address(0xBAD2);
     address private constant FALLBACK_RESPONDER = address(0x1337);
 
     IProtocolVersions private immutable _versions;
@@ -86,75 +88,72 @@ contract ProtocolVersions_Invariant_Harness {
         uint64[] memory beforeSchedule = _ghostSchedule;
         if (beforeSchedule.length >= MAX_UPGRADES) return;
 
-        uint64 now_ = uint64(block.timestamp);
-        uint8 faultKind = _fault % 16;
-        bool authorized = faultKind != 0;
-
+        uint64 noticeFloor = uint64(block.timestamp) + _minNotice;
+        bool authorized = _fault % 16 != 0;
         (uint64 prevScheduled,) = _timestampBounds(beforeSchedule, beforeSchedule.length);
-        uint64 earliest = _max(prevScheduled, now_ + _minNotice);
         uint64 timestamp;
-        if (faultKind == 1) timestamp = earliest - 1;
-        else if (_schedule) timestamp = earliest + (_offset % 4 == 0 ? 0 : _offset % 5 days);
+        if (_fault % 16 == 1) {
+            timestamp = noticeFloor - 1;
+        } else if (_fault % 16 == 2 && prevScheduled > 0) {
+            timestamp = prevScheduled - 1;
+        } else if (_schedule) {
+            timestamp = _max(prevScheduled, noticeFloor) + (_offset % 4 == 0 ? 0 : _offset % MAX_SCHEDULE_HORIZON);
+        }
 
-        uint256 minVersion = faultKind == 2
+        uint256 minVersion = _fault % 16 == 3
             ? uint256(type(uint128).max) + 1 + (_minVersion % 1024)
             : (_minVersion % 4 == 0 ? 0 : uint256(uint128(_minVersion)));
+        bool shouldSucceed = authorized && (timestamp == 0 || (timestamp >= noticeFloor && timestamp >= prevScheduled))
+            && minVersion <= type(uint128).max;
 
         _vm.prank(authorized ? _owner : _unauthorizedCaller(_owner, ghostIncidentResponder, (_fault & 16) == 0));
         try _versions.registerUpgrade(timestamp, minVersion) returns (uint256 id) {
-            if (!authorized) {
-                _recordViolation("registerUpgrade: unauthorized write succeeded");
+            if (!shouldSucceed) {
+                _recordViolation("registerUpgrade: invalid call succeeded");
                 return;
             }
             if (id != beforeSchedule.length) _recordViolation("registerUpgrade: unexpected upgrade id");
-            if (timestamp != 0 && timestamp < now_ + _minNotice) {
-                _recordViolation("registerUpgrade: written timestamp violates MIN_NOTICE");
-            }
             _ghostSchedule.push(timestamp);
             _frozenTimestamps.push(0);
             if (minVersion != 0) ghostMinimumProtocolVersion = minVersion;
-            _pinScheduleAnchors(now_, _ghostSchedule);
-        } catch { }
+            _pinScheduleAnchors(uint64(block.timestamp), _ghostSchedule);
+        } catch {
+            if (shouldSucceed) _recordViolation("registerUpgrade: valid call reverted");
+        }
     }
 
     function setTimestamp(uint256 _id, uint64 _offset, uint8 _action, uint8 _fault) external {
-        uint64[] memory beforeSchedule = _ghostSchedule;
-        if (beforeSchedule.length == 0) return;
-
-        uint256 id = _id % beforeSchedule.length;
-        uint64 now_ = uint64(block.timestamp);
+        uint64[] memory schedule = _ghostSchedule;
         bool authorized = _fault % 16 != 0;
-        (uint64 prevScheduled, uint64 nextScheduled) = _timestampBounds(beforeSchedule, id);
-        uint64 beforeTs = beforeSchedule[id];
-        uint64 timestamp = _selectSetTimestamp(beforeTs, now_, prevScheduled, nextScheduled, _offset, _action);
+        bool registered = schedule.length > 0 && _fault % 16 != 1;
+        uint256 id = registered ? _id % schedule.length : schedule.length;
+        (uint64 timestamp, bool shouldSucceed) =
+            _selectSetTimestamp(schedule, id, registered, uint64(block.timestamp), _offset, _action);
+        shouldSucceed = shouldSucceed && authorized && registered;
 
         _vm.prank(authorized ? _owner : _unauthorizedCaller(_owner, ghostIncidentResponder, (_fault & 16) == 0));
         try _versions.setTimestamp(id, timestamp) {
-            if (!authorized) {
-                _recordViolation("setTimestamp: unauthorized write succeeded");
+            if (!shouldSucceed) {
+                _recordViolation("setTimestamp: invalid call succeeded");
                 return;
             }
-            if (timestamp != 0 && timestamp != beforeTs && timestamp < now_ + _minNotice) {
-                _recordViolation("setTimestamp: written timestamp violates MIN_NOTICE");
+            if (timestamp != schedule[id]) {
+                _ghostSchedule[id] = timestamp;
+                _pinScheduleAnchors(uint64(block.timestamp), _ghostSchedule);
             }
-            if ((beforeTs == 0) != (timestamp == 0) && nextScheduled != type(uint64).max) {
-                _recordViolation("setTimestamp: static hole mutated below scheduled successor");
-            }
-            _ghostSchedule[id] = timestamp;
-            _pinScheduleAnchors(now_, _ghostSchedule);
-        } catch { }
+        } catch {
+            if (shouldSucceed) _recordViolation("setTimestamp: valid call reverted");
+        }
     }
 
     function delayTimestamp(uint256 _id, uint64 _offset, uint8 _action, uint8 _fault) external {
-        uint64[] memory beforeSchedule = _ghostSchedule;
-        if (beforeSchedule.length == 0) return;
-
-        uint256 id = _id % beforeSchedule.length;
-        uint64 now_ = uint64(block.timestamp);
+        uint64[] memory schedule = _ghostSchedule;
         bool authorized = ghostIncidentResponder != address(0) && _fault % 16 != 0;
-        (uint64 prevScheduled, uint64 nextScheduled) = _timestampBounds(beforeSchedule, id);
-        uint64 beforeTs = beforeSchedule[id];
-        uint64 timestamp = _selectDelayTimestamp(beforeTs, now_, prevScheduled, nextScheduled, _offset, _action);
+        bool registered = schedule.length > 0 && _fault % 16 != 1;
+        uint256 id = registered ? _id % schedule.length : schedule.length;
+        (uint64 timestamp, bool shouldSucceed) =
+            _selectDelayTimestamp(schedule, id, registered, uint64(block.timestamp), _offset, _action);
+        shouldSucceed = shouldSucceed && authorized && registered;
 
         _vm.prank(
             authorized
@@ -162,19 +161,15 @@ contract ProtocolVersions_Invariant_Harness {
                 : _unauthorizedCaller(ghostIncidentResponder, _owner, (_fault & 16) == 0)
         );
         try _versions.delayTimestamp(id, timestamp) {
-            if (!authorized) {
-                _recordViolation("delayTimestamp: unauthorized delay succeeded");
+            if (!shouldSucceed) {
+                _recordViolation("delayTimestamp: invalid call succeeded");
                 return;
             }
-            if (beforeTs == 0 || timestamp <= beforeTs) {
-                _recordViolation("delayTimestamp: did not strictly increase scheduled entry");
-            }
-            if (timestamp < now_ + _minNotice) {
-                _recordViolation("delayTimestamp: written timestamp violates MIN_NOTICE");
-            }
             _ghostSchedule[id] = timestamp;
-            _pinScheduleAnchors(now_, _ghostSchedule);
-        } catch { }
+            _pinScheduleAnchors(uint64(block.timestamp), _ghostSchedule);
+        } catch {
+            if (shouldSucceed) _recordViolation("delayTimestamp: valid call reverted");
+        }
     }
 
     function setMinimumProtocolVersion(uint256 _version, uint8 _fault) external {
@@ -189,15 +184,18 @@ contract ProtocolVersions_Invariant_Harness {
             uint128 bounded = uint128(_version);
             version = bounded == 0 ? 1 : uint256(bounded);
         }
+        bool shouldSucceed = authorized && version != 0 && version <= type(uint128).max;
 
         _vm.prank(authorized ? _owner : _unauthorizedCaller(_owner, ghostIncidentResponder, (_fault & 16) == 0));
         try _versions.setMinimumProtocolVersion(version) {
-            if (!authorized) {
-                _recordViolation("setMinimumProtocolVersion: unauthorized write succeeded");
+            if (!shouldSucceed) {
+                _recordViolation("setMinimumProtocolVersion: invalid call succeeded");
                 return;
             }
             ghostMinimumProtocolVersion = version;
-        } catch { }
+        } catch {
+            if (shouldSucceed) _recordViolation("setMinimumProtocolVersion: valid call reverted");
+        }
     }
 
     function setIncidentResponder(address _responder, uint8 _fault) external {
@@ -213,11 +211,13 @@ contract ProtocolVersions_Invariant_Harness {
         _vm.prank(authorized ? _owner : _unauthorizedCaller(_owner, ghostIncidentResponder, (_fault & 16) == 0));
         try _versions.setIncidentResponder(target) {
             if (!authorized) {
-                _recordViolation("setIncidentResponder: unauthorized write succeeded");
+                _recordViolation("setIncidentResponder: invalid call succeeded");
                 return;
             }
             ghostIncidentResponder = target;
-        } catch { }
+        } catch {
+            if (authorized) _recordViolation("setIncidentResponder: valid call reverted");
+        }
     }
 
     function warp(uint64 _seconds, uint64 _cutoff, uint8 _mode) external {
@@ -276,6 +276,8 @@ contract ProtocolVersions_Invariant_Harness {
             uint64 ts = _schedule[i];
             if (ts == 0 || (boundaryPinnedMask & (1 << i)) != 0 || ts >= immutableCutoff) continue;
             boundaryPinnedMask |= 1 << i;
+            uint256 count = _boundaryObservations.length;
+            if (count >= 2 && _boundaryObservations[count - 2].timestamp == ts) continue;
             _boundaryObservations.push(Observation(ts, expectedActivatedScheduleId(_schedule, links, ts)));
             _boundaryObservations.push(Observation(ts - 1, expectedActivatedScheduleId(_schedule, links, ts - 1)));
         }
@@ -302,48 +304,67 @@ contract ProtocolVersions_Invariant_Harness {
     }
 
     function _selectSetTimestamp(
-        uint64 _current,
+        uint64[] memory _schedule,
+        uint256 _id,
+        bool _registered,
         uint64 _now,
-        uint64 _prevScheduled,
-        uint64 _nextScheduled,
         uint64 _offset,
         uint8 _action
     )
         private
         view
-        returns (uint64)
+        returns (uint64, bool)
     {
-        uint64 earliest = _max(_prevScheduled, _now + _minNotice);
+        (uint64 prevScheduled, uint64 nextScheduled) = _timestampBounds(_schedule, _id);
+        uint64 current = _registered ? _schedule[_id] : 0;
+        uint64 noticeFloor = _now + _minNotice;
+        uint64 ts;
         uint8 kind = _action % 8;
-        if (kind == 0) return 0;
-        if (kind == 1) return earliest - 1;
-        if (kind == 2 && _nextScheduled != type(uint64).max) return _nextScheduled + 1;
-        if (kind == 3 && _current != 0) return _current;
-        return _boundedTimestamp(earliest, _nextScheduled, _offset);
+        if (kind == 0) ts = 0;
+        else if (kind == 1) ts = noticeFloor - 1;
+        else if (kind == 2 && prevScheduled > 0) ts = prevScheduled - 1;
+        else if (kind == 3 && nextScheduled != type(uint64).max) ts = nextScheduled + 1;
+        else if (kind == 4 && current != 0) ts = current;
+        else ts = _boundedTimestamp(_max(prevScheduled, noticeFloor), nextScheduled, _offset);
+
+        bool valid = ts == current
+            || ((current == 0 || current > _now + _freezeWindow)
+                && (ts == 0 || ts >= noticeFloor)
+                && (((current == 0) == (ts == 0)) || nextScheduled == type(uint64).max)
+                && (ts == 0 || (ts >= prevScheduled && ts <= nextScheduled)));
+        return (ts, valid);
     }
 
     function _selectDelayTimestamp(
-        uint64 _current,
+        uint64[] memory _schedule,
+        uint256 _id,
+        bool _registered,
         uint64 _now,
-        uint64 _prevScheduled,
-        uint64 _nextScheduled,
         uint64 _offset,
         uint8 _action
     )
         private
         view
-        returns (uint64)
+        returns (uint64, bool)
     {
-        uint64 floor = _max(_prevScheduled, _now + _minNotice);
-        uint64 earliest = floor > _current ? floor : _current + 1;
-
+        (uint64 prevScheduled, uint64 nextScheduled) = _timestampBounds(_schedule, _id);
+        uint64 current = _registered ? _schedule[_id] : 0;
+        uint64 noticeFloor = _now + _minNotice;
+        uint64 floor = _max(prevScheduled, noticeFloor);
+        uint64 earliest = floor > current ? floor : (current < type(uint64).max ? current + 1 : type(uint64).max);
+        uint64 ts;
         uint8 kind = _action % 16;
-        if (kind == 0) return 0;
-        if (kind == 1) return _current;
-        if (kind == 2) return _current > 0 ? _current - 1 : 0;
-        if (kind == 3 && _nextScheduled != type(uint64).max) return _nextScheduled + 1;
-        if (earliest > _nextScheduled) return _current;
-        return _boundedTimestamp(earliest, _nextScheduled, _offset);
+        if (kind == 0) ts = 0;
+        else if (kind == 1) ts = current;
+        else if (kind == 2) ts = current > 0 ? current - 1 : 0;
+        else if (kind == 3 && nextScheduled != type(uint64).max) ts = nextScheduled + 1;
+        else if (kind == 4 && current > 0 && current + 1 < noticeFloor) ts = current + 1;
+        else if (earliest > nextScheduled) ts = current;
+        else ts = _boundedTimestamp(earliest, nextScheduled, _offset);
+
+        bool valid =
+            current != 0 && current > _now + _freezeWindow && ts > current && ts >= noticeFloor && ts <= nextScheduled;
+        return (ts, valid);
     }
 
     function _nextWarpTimestamp(
@@ -369,15 +390,15 @@ contract ProtocolVersions_Invariant_Harness {
                 if (target > _now) return target;
             }
         }
-        if (_mode % 3 == 1) return _now + 1 + _seconds % 2 hours;
-        return _now + 1 + _seconds % 12 hours;
+        if (_mode % 3 == 1) return _now + 1 + _seconds % 15 minutes;
+        return _now + 1 + _seconds % 2 hours;
     }
 
     function _unauthorizedCaller(address _authorized, address _alt, bool _preferAlt) private view returns (address) {
         if (_preferAlt && _alt != _authorized && _alt != _proxyAdmin && _alt != address(0) && _alt != address(_vm)) {
             return _alt;
         }
-        return UNAUTHORIZED;
+        return _authorized == UNAUTHORIZED ? ALT_UNAUTHORIZED : UNAUTHORIZED;
     }
 
     function _computeLinks(uint64[] memory _schedule) private pure returns (bytes32[] memory) {
@@ -410,8 +431,9 @@ contract ProtocolVersions_Invariant_Harness {
         if (_earliest >= _latest) return _latest;
         if (_offset % 4 == 0) return _earliest;
         if (_offset % 4 == 1 && _latest != type(uint64).max) return _latest;
-        uint64 timestamp = _earliest + (_offset % 5 days);
-        return timestamp > _latest ? _latest : timestamp;
+        uint64 span = _latest - _earliest;
+        if (span > MAX_SCHEDULE_HORIZON) span = MAX_SCHEDULE_HORIZON;
+        return _earliest + (_offset % (span + 1));
     }
 
     function _max(uint64 _a, uint64 _b) private pure returns (uint64) {
