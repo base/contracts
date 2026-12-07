@@ -12,12 +12,14 @@ import { AddressAliasHelper } from "src/vendor/AddressAliasHelper.sol";
 import { Predeploys } from "src/libraries/Predeploys.sol";
 import { Hashing } from "src/libraries/Hashing.sol";
 import { Encoding } from "src/libraries/Encoding.sol";
+import { Math } from "lib/openzeppelin-contracts/contracts/utils/math/Math.sol";
 
 // Target contract dependencies
 import { IL1CrossDomainMessenger } from "interfaces/L1/IL1CrossDomainMessenger.sol";
 import { IOptimismPortal2 } from "interfaces/L1/IOptimismPortal2.sol";
 import { ISystemConfig } from "interfaces/L1/ISystemConfig.sol";
 import { IProxyAdminOwnedBase } from "interfaces/L1/IProxyAdminOwnedBase.sol";
+import { IResourceMetering } from "interfaces/L1/IResourceMetering.sol";
 
 /// @title L1CrossDomainMessenger_TestInit
 /// @notice Reusable test initialization for L1CrossDomainMessenger tests.
@@ -254,14 +256,145 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
         assertEq(l1CrossDomainMessenger.messageNonce(), nonce + 1);
     }
 
-    /// @notice Tests sendMessage with high gas limit that causes OutOfGas.
-    function test_sendMessage_highGasLimit_reverts() external {
-        // Very high gas limit causes OutOfGas error in portal deposit
-        uint32 highGasLimit = 30_000_000;
+    /// @notice Tests that `sendMessage` reverts when `baseGas` exceeds `MAX_GAS_LIMIT`, including the
+    ///         previously unreplayable 19,269,702..19,379,604 deposit range under Azul's EIP-7825 cap,
+    ///         without transferring ETH to `OptimismPortal2`.
+    function test_sendMessage_unreplayableDepositRange_reverts() external {
+        bytes memory bridgeCalldata = new bytes(164);
+        uint32 unreplayableMinGas = 19_269_702;
+        uint256 depositValue = 1 ether;
+        uint256 portalBalanceBefore = address(optimismPortal2).balance;
+
+        assertGt(
+            l1CrossDomainMessenger.baseGas(bridgeCalldata, unreplayableMinGas), l1CrossDomainMessenger.MAX_GAS_LIMIT()
+        );
+
+        vm.deal(alice, depositValue);
+        vm.prank(alice);
+        vm.expectRevert("L1CrossDomainMessenger: gas limit exceeds max");
+        l1CrossDomainMessenger.sendMessage{ value: depositValue }(recipient, bridgeCalldata, unreplayableMinGas);
+
+        assertEq(address(optimismPortal2).balance, portalBalanceBefore);
+        assertEq(alice.balance, depositValue);
+    }
+
+    /// @notice Tests that `sendMessage` succeeds when `baseGas` is exactly `MAX_GAS_LIMIT`.
+    function test_sendMessage_maxGasLimitBoundary_succeeds() external {
+        // Roll to a fresh block so fork tests do not fail if prevBoughtGas is already high.
+        vm.roll(block.number + 1);
+        // For a 164-byte message, minGasLimit = 15_245_229 yields baseGas = 15_800_000 (MAX_GAS_LIMIT).
+        bytes memory message = new bytes(164);
+        uint32 maxValidMinGas = 15_245_229;
+
+        assertEq(l1CrossDomainMessenger.baseGas(message, maxValidMinGas), l1CrossDomainMessenger.MAX_GAS_LIMIT());
 
         vm.prank(alice);
-        vm.expectRevert("OutOfGas()");
-        l1CrossDomainMessenger.sendMessage(recipient, hex"5678", highGasLimit);
+        l1CrossDomainMessenger.sendMessage(recipient, message, maxValidMinGas);
+    }
+
+    /// @notice Tests that `sendMessage` reverts when `baseGas` exceeds `MAX_GAS_LIMIT` by 1 gas.
+    function test_sendMessage_exceedsMaxGasLimit_reverts() external {
+        vm.roll(block.number + 1);
+        // For a 164-byte message, minGasLimit = 15_245_230 yields baseGas = 15_800_001 (MAX_GAS_LIMIT + 1).
+        bytes memory message = new bytes(164);
+        uint32 minInvalidMinGas = 15_245_230;
+
+        assertEq(l1CrossDomainMessenger.baseGas(message, minInvalidMinGas), l1CrossDomainMessenger.MAX_GAS_LIMIT() + 1);
+
+        vm.prank(alice);
+        vm.expectRevert("L1CrossDomainMessenger: gas limit exceeds max");
+        l1CrossDomainMessenger.sendMessage(recipient, message, minInvalidMinGas);
+    }
+
+    /// @notice Tests that cumulative `sendMessage` calls within a single block still enforce
+    ///         `ResourceMetering.OutOfGas` when total block resource usage exceeds `maxResourceLimit`.
+    function test_sendMessage_cumulativeGasExceedsResourceLimit_reverts() external {
+        vm.roll(block.number + 1);
+        bytes memory message = new bytes(164);
+        uint32 maxValidMinGas = 15_245_229;
+
+        vm.startPrank(alice);
+        l1CrossDomainMessenger.sendMessage(recipient, message, maxValidMinGas);
+        vm.expectRevert(IResourceMetering.OutOfGas.selector);
+        l1CrossDomainMessenger.sendMessage(recipient, message, maxValidMinGas);
+        vm.stopPrank();
+    }
+
+    /// @notice Tests that a `MAX_GAS_LIMIT` deposit at OptimismPortal2's 120,000-byte calldata cap
+    ///         (119,744 predominantly non-zero bytes) that fails first delivery on L2 can be replayed
+    ///         through `L2CrossDomainMessenger`'s Proxy within EIP-7825's 16,777,216 L2 tx gas cap
+    ///         and successfully execute the target.
+    function test_sendMessage_maxCalldataReplayUnderEIP7825_succeeds() external {
+        skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
+        vm.roll(block.number + 1);
+
+        // 119,744 non-zero bytes + 228 bytes relayMessage ABI framing = 119,972 <= 120,000 portal cap.
+        bytes memory maxPayload = new bytes(119_744);
+        for (uint256 i = 0; i < maxPayload.length; i++) {
+            maxPayload[i] = bytes1(0xab);
+        }
+
+        // Largest _minGasLimit such that baseGas(maxPayload, maxMinGas) <= MAX_GAS_LIMIT (15_800_000).
+        uint32 maxMinGas = 13_361_844;
+        uint64 gasLimit = l1CrossDomainMessenger.baseGas(maxPayload, maxMinGas);
+        assertLe(gasLimit, l1CrossDomainMessenger.MAX_GAS_LIMIT(), "baseGas should be <= MAX_GAS_LIMIT");
+        assertGt(
+            l1CrossDomainMessenger.baseGas(maxPayload, maxMinGas + 1),
+            l1CrossDomainMessenger.MAX_GAS_LIMIT(),
+            "maxMinGas + 1 should exceed MAX_GAS_LIMIT"
+        );
+
+        uint256 nonce = l1CrossDomainMessenger.messageNonce();
+        vm.deal(alice, 1 ether);
+        vm.prank(alice);
+        l1CrossDomainMessenger.sendMessage{ value: 1 ether }(address(0xbeef), maxPayload, maxMinGas);
+
+        // Simulate failed first delivery on L2.
+        bytes memory replayCalldata =
+            Encoding.encodeCrossDomainMessage(nonce, alice, address(0xbeef), 1 ether, maxMinGas, maxPayload);
+        bytes32 msgHash = keccak256(replayCalldata);
+
+        address l1Alias = AddressAliasHelper.applyL1ToL2Alias(address(l1CrossDomainMessenger));
+        vm.deal(l1Alias, 1 ether);
+        vm.etch(address(0xbeef), address(new Reverter()).code);
+        vm.prank(l1Alias);
+        (bool firstOk,) = address(l2CrossDomainMessenger).call{ value: 1 ether, gas: gasLimit }(replayCalldata);
+        assertTrue(firstOk, "first delivery should record failedMessages without OOG");
+        assertTrue(l2CrossDomainMessenger.failedMessages(msgHash), "message should be marked failed on L2");
+
+        // Now target accepts the call; replay permissionlessly through L2CrossDomainMessenger Proxy
+        // with the exact execution gas available under EIP-7825 (16,777,216 - EIP-7623 intrinsic gas).
+        vm.etch(address(0xbeef), hex"");
+        (uint256 standardIntrinsic, uint256 floorTotal) = _eip7623Gas(replayCalldata);
+
+        vm.prank(bob);
+        uint256 g0 = gasleft();
+        (bool replayOk,) = address(l2CrossDomainMessenger).call{ gas: 16_777_216 - standardIntrinsic }(replayCalldata);
+        uint256 totalTxGas = Math.max(standardIntrinsic + (g0 - gasleft()), floorTotal);
+
+        assertTrue(replayOk, "L2 replay through Proxy should succeed under EIP-7825");
+        assertLe(totalTxGas, 16_777_216, "total L2 replay tx gas should be <= 16,777,216");
+        assertTrue(l2CrossDomainMessenger.successfulMessages(msgHash), "replayed message should succeed");
+        assertEq(address(0xbeef).balance, 1 ether, "target should receive bridged ETH on replay");
+    }
+
+    function _eip7623Gas(bytes memory _calldata)
+        internal
+        pure
+        returns (uint256 standardIntrinsic_, uint256 floorTotal_)
+    {
+        uint256 zeroBytes;
+        uint256 nonZeroBytes;
+        for (uint256 i = 0; i < _calldata.length; i++) {
+            if (_calldata[i] == 0) {
+                zeroBytes++;
+            } else {
+                nonZeroBytes++;
+            }
+        }
+        uint256 tokens = zeroBytes + (nonZeroBytes * 4);
+        standardIntrinsic_ = 21_000 + (tokens * 4);
+        floorTotal_ = 21_000 + (tokens * 10);
     }
 }
 
