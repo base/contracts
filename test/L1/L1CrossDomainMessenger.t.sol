@@ -6,6 +6,7 @@ import { CommonTest } from "test/setup/CommonTest.sol";
 import { Reverter, GasBurner } from "test/mocks/Callers.sol";
 import { stdError } from "lib/forge-std/src/StdError.sol";
 import { ForgeArtifacts, StorageSlot } from "scripts/libraries/ForgeArtifacts.sol";
+import { EIP1967Helper } from "test/mocks/EIP1967Helper.sol";
 
 // Libraries
 import { AddressAliasHelper } from "src/vendor/AddressAliasHelper.sol";
@@ -322,8 +323,8 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
 
     /// @notice Tests that a `MAX_GAS_LIMIT` deposit at OptimismPortal2's 120,000-byte calldata cap
     ///         (119,744 predominantly non-zero bytes) that fails first delivery on L2 can be replayed
-    ///         through `L2CrossDomainMessenger`'s Proxy within EIP-7825's 16,777,216 L2 tx gas cap
-    ///         and successfully execute the target.
+    ///         from cold state through a relayer hop and `L2CrossDomainMessenger`'s Proxy within
+    ///         EIP-7825's 16,777,216 L2 tx gas cap while delivering the full `maxMinGas` to target.
     function test_sendMessage_maxCalldataReplayUnderEIP7825_succeeds() external {
         skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
         vm.roll(block.number + 1);
@@ -335,11 +336,24 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
         }
 
         // Largest _minGasLimit such that baseGas(maxPayload, maxMinGas) <= MAX_GAS_LIMIT (15_800_000).
-        uint32 maxMinGas = 13_361_844;
-        uint64 gasLimit = l1CrossDomainMessenger.baseGas(maxPayload, maxMinGas);
+        _assertReplayUnderEIP7825(maxPayload, 13_361_844);
+    }
+
+    /// @notice Tests that a `MAX_GAS_LIMIT` deposit with an empty payload (highest possible
+    ///         `_minGasLimit = 15_247_812`) can be replayed from cold state through a relayer hop
+    ///         and `L2CrossDomainMessenger`'s Proxy within EIP-7825's 16,777,216 L2 tx gas cap while
+    ///         delivering the full `_minGasLimit` to target.
+    function test_sendMessage_smallPayloadReplayUnderEIP7825_succeeds() external {
+        skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
+        vm.roll(block.number + 1);
+        _assertReplayUnderEIP7825(hex"", 15_247_812);
+    }
+
+    function _assertReplayUnderEIP7825(bytes memory _payload, uint32 _maxMinGas) internal {
+        uint64 gasLimit = l1CrossDomainMessenger.baseGas(_payload, _maxMinGas);
         assertLe(gasLimit, l1CrossDomainMessenger.MAX_GAS_LIMIT(), "baseGas should be <= MAX_GAS_LIMIT");
         assertGt(
-            l1CrossDomainMessenger.baseGas(maxPayload, maxMinGas + 1),
+            l1CrossDomainMessenger.baseGas(_payload, _maxMinGas + 1),
             l1CrossDomainMessenger.MAX_GAS_LIMIT(),
             "maxMinGas + 1 should exceed MAX_GAS_LIMIT"
         );
@@ -347,34 +361,43 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
         uint256 nonce = l1CrossDomainMessenger.messageNonce();
         vm.deal(alice, 1 ether);
         vm.prank(alice);
-        l1CrossDomainMessenger.sendMessage{ value: 1 ether }(address(0xbeef), maxPayload, maxMinGas);
+        l1CrossDomainMessenger.sendMessage{ value: 1 ether }(address(0xbeef), _payload, _maxMinGas);
 
-        // Simulate failed first delivery on L2.
+        // First L2 delivery fails `hasMinGas` (since `baseGas` omits L2 Proxy 64/63 overhead) and
+        // records `failedMessages` without calling the target.
         bytes memory replayCalldata =
-            Encoding.encodeCrossDomainMessage(nonce, alice, address(0xbeef), 1 ether, maxMinGas, maxPayload);
+            Encoding.encodeCrossDomainMessage(nonce, alice, address(0xbeef), 1 ether, _maxMinGas, _payload);
         bytes32 msgHash = keccak256(replayCalldata);
+        {
+            (uint256 standardIntrinsic,) = _eip7623Gas(replayCalldata);
+            address l1Alias = AddressAliasHelper.applyL1ToL2Alias(address(l1CrossDomainMessenger));
+            vm.deal(l1Alias, 1 ether);
+            vm.prank(l1Alias);
+            (bool firstOk,) = address(l2CrossDomainMessenger).call{ value: 1 ether, gas: gasLimit - standardIntrinsic }(
+                replayCalldata
+            );
+            assertTrue(firstOk, "first delivery should record failedMessages without OOG");
+            assertTrue(l2CrossDomainMessenger.failedMessages(msgHash), "message should be marked failed on L2");
+        }
 
-        (uint256 standardIntrinsic, uint256 floorTotal) = _eip7623Gas(replayCalldata);
+        // Replay permissionlessly from cold state through a relayer contract hop within EIP-7825,
+        // verifying the target actually receives at least `_maxMinGas`.
+        SimpleRelayer relayer = new SimpleRelayer();
+        bytes memory relayerCalldata = abi.encodeCall(relayer.relay, (address(l2CrossDomainMessenger), replayCalldata));
+        (uint256 relayerIntrinsic, uint256 relayerFloor) = _eip7623Gas(relayerCalldata);
 
-        address l1Alias = AddressAliasHelper.applyL1ToL2Alias(address(l1CrossDomainMessenger));
-        vm.deal(l1Alias, 1 ether);
-        vm.etch(address(0xbeef), address(new Reverter()).code);
-        vm.prank(l1Alias);
-        (bool firstOk,) =
-            address(l2CrossDomainMessenger).call{ value: 1 ether, gas: gasLimit - standardIntrinsic }(replayCalldata);
-        assertTrue(firstOk, "first delivery should record failedMessages without OOG");
-        assertTrue(l2CrossDomainMessenger.failedMessages(msgHash), "message should be marked failed on L2");
-
-        // Now target accepts the call; replay permissionlessly through L2CrossDomainMessenger Proxy
-        // with the exact execution gas available under EIP-7825 (16,777,216 - EIP-7623 intrinsic gas).
-        vm.etch(address(0xbeef), hex"");
+        vm.cool(address(relayer));
+        vm.cool(address(l2CrossDomainMessenger));
+        vm.cool(EIP1967Helper.getImplementation(address(l2CrossDomainMessenger)));
+        vm.cool(address(0xbeef));
+        vm.expectCallMinGas(address(0xbeef), 1 ether, _maxMinGas, _payload);
 
         vm.prank(bob);
         uint256 g0 = gasleft();
-        (bool replayOk,) = address(l2CrossDomainMessenger).call{ gas: 16_777_216 - standardIntrinsic }(replayCalldata);
-        uint256 totalTxGas = Math.max(standardIntrinsic + (g0 - gasleft()), floorTotal);
+        (bool replayOk,) = address(relayer).call{ gas: 16_777_216 - relayerIntrinsic }(relayerCalldata);
+        uint256 totalTxGas = Math.max(relayerIntrinsic + (g0 - gasleft()), relayerFloor);
 
-        assertTrue(replayOk, "L2 replay through Proxy should succeed under EIP-7825");
+        assertTrue(replayOk, "L2 replay through relayer + Proxy should succeed under EIP-7825");
         assertLe(totalTxGas, 16_777_216, "total L2 replay tx gas should be <= 16,777,216");
         assertTrue(l2CrossDomainMessenger.successfulMessages(msgHash), "replayed message should succeed");
         assertEq(address(0xbeef).balance, 1 ether, "target should receive bridged ETH on replay");
@@ -392,6 +415,15 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
         }
         uint256 tokens = zeroBytes + (nonZeroBytes * 4);
         return (21_000 + (tokens * 4), 21_000 + (tokens * 10));
+    }
+}
+
+/// @notice Minimal relayer / smart-wallet hop helper for testing L2 replay headroom under EIP-7825.
+contract SimpleRelayer {
+    function relay(address _target, bytes calldata _data) external returns (bool) {
+        (bool ok,) = _target.call(_data);
+        require(ok, "SimpleRelayer: call failed");
+        return ok;
     }
 }
 
@@ -665,11 +697,8 @@ contract L1CrossDomainMessenger_Uncategorized_Test is L1CrossDomainMessenger_Tes
         skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
 
         // Using smaller uint so the fuzzer doesn't give as many massive values that get bounded.
-        // TODO: Known issue, messages above 34k can actually OOG on the receiving side if the
-        // target uses all available gas. Can be resolved by capping data sizes on the XDM or by
-        // increasing the amount of available relay gas to ~100k. If increasing relay gas, should
-        // have the relay gas only increase when the calldata size is large to avoid disrupting
-        // in-flight L2 -> L1 messages.
+        // Keep fuzz message length bounded for fast CI execution; larger payloads up to 350 KB are
+        // covered by dedicated tests in `L2CrossDomainMessenger_BaseGas_Test`.
         _messageLength = uint24(bound(_messageLength, 0, 34_000));
 
         // Need more than 500 since GasBurner requires it.

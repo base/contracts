@@ -20,10 +20,11 @@ import { IOptimismPortal2 as IOptimismPortal } from "interfaces/L1/IOptimismPort
 ///         for sending and receiving data on the L1 side. Users are encouraged to use this
 ///         interface instead of interacting with lower-level contracts directly.
 contract L1CrossDomainMessenger is CrossDomainMessenger, ProxyAdminOwnedBase, ReinitializableBase, ISemver {
-    /// @notice Maximum gas limit allowed for an L1 -> L2 deposit message. Leaves ~977k replay
-    ///         headroom below EIP-7825's 16,777,216-gas (2^24) L2 transaction cap to cover Proxy
-    ///         EIP-150 64/63 overhead, large-calldata memory expansion, and an extra smart-wallet
-    ///         or relayer hop on normal L2 replay transactions.
+    /// @notice Maximum gas limit allowed for an L1 -> L2 deposit message. Leaves 977,216 raw gas
+    ///         below EIP-7825's 16,777,216-gas (2^24) L2 transaction cap (~541k net headroom at
+    ///         119,744-byte max non-zero calldata and ~898k at 0 bytes after L2 Proxy EIP-150
+    ///         64/63 overhead and calldata/memory expansion) for a smart-wallet or relayer hop on
+    ///         permissionless L2 replay transactions.
     ///         Note: `baseGas` still omits the L2 Proxy's 64/63 delegatecall overhead, so deposits
     ///         with high `_minGasLimit` may fail `hasMinGas` on first L2 delivery and require a
     ///         permissionless L2 replay.

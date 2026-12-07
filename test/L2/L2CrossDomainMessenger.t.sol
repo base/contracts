@@ -290,11 +290,8 @@ contract L2CrossDomainMessenger_Uncategorized_Test is L2CrossDomainMessenger_Tes
         skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
 
         // Using smaller uint so the fuzzer doesn't give as many massive values that get bounded.
-        // TODO: Known issue, messages above 34k (13k with delegated account) can actually OOG on the receiving side if
-        // the target uses all available gas. Can be resolved by capping data sizes on the XDM or by
-        // increasing the amount of available relay gas to ~100k. If increasing relay gas, should
-        // have the relay gas only increase when the calldata size is large to avoid disrupting
-        // in-flight L2 -> L1 messages.
+        // Keep fuzz message length bounded for fast CI execution; larger payloads up to 350 KB are
+        // covered by `testFuzz_relayMessage_largePayloadBaseGasSufficient_succeeds`.
         _messageLength = uint24(bound(_messageLength, 0, 34_000));
 
         // Need more than 500 since GasBurner requires it.
@@ -412,8 +409,16 @@ contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit 
         assertEq(l2BaseGas, 5_910_416, "L2 baseGas should omit EIP-7623 floor");
         assertEq(l1BaseGas, 14_032_040, "L1 baseGas should retain EIP-7623 floor");
 
+        uint32 minGasLimit = 100_000;
+        l1BaseGas = l1CrossDomainMessenger.baseGas(largeMessage, minGasLimit);
+        l2BaseGas = l2CrossDomainMessenger.baseGas(largeMessage, minGasLimit);
         bytes memory relayCalldata = Encoding.encodeCrossDomainMessage(
-            Encoding.encodeVersionedNonce({ _nonce: 0, _version: 1 }), alice, address(0xbeef), 1 ether, 0, largeMessage
+            Encoding.encodeVersionedNonce({ _nonce: 0, _version: 1 }),
+            alice,
+            address(0xbeef),
+            1 ether,
+            minGasLimit,
+            largeMessage
         );
         Types.WithdrawalTransaction memory withdrawalTx = Types.WithdrawalTransaction({
             nonce: 0,
@@ -433,6 +438,14 @@ contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit 
         // Old uncapped L1 baseGas + standard intrinsic gas exceeds EIP-7825's 16,777,216 cap.
         assertGt(standardIntrinsic + l1BaseGas, EIP7825_TX_GAS_CAP, "uncapped floor should exceed EIP-7825 cap");
 
+        // Cool L1 contracts and target before finalization.
+        address l1Impl = addressManager.getAddress("OVM_L1CrossDomainMessenger");
+        vm.cool(address(optimismPortal2));
+        vm.cool(address(l1CrossDomainMessenger));
+        vm.cool(l1Impl);
+        vm.cool(address(addressManager));
+        vm.cool(address(0xbeef));
+
         // Finalize with the exact execution gas remaining under EIP-7825.
         uint256 maxExecGas = EIP7825_TX_GAS_CAP - standardIntrinsic;
         uint256 g0 = gasleft();
@@ -447,11 +460,13 @@ contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit 
     }
 
     /// @notice Tests that materializing `_message` before `hasMinGas` and `gasleft() - RELAY_RESERVED_GAS`
-    ///         prevents post-call OOG across small/medium/large payloads with cold state and ETH value.
+    ///         prevents post-call OOG across small/medium/large payloads with cold state, ETH value,
+    ///         and an EIP-7702 delegated target.
     function test_relayMessage_preventsPostCallOOGAcrossSizes_succeeds() external {
         skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
         uint256[4] memory sizes = [uint256(20_000), 48_000, 119_427, 350_016];
         address impl = addressManager.getAddress("OVM_L1CrossDomainMessenger");
+        address burnerImpl = address(new GasBurner(type(uint32).max));
 
         for (uint256 i = 0; i < sizes.length; i++) {
             bytes memory payload = new bytes(sizes[i]);
@@ -460,7 +475,9 @@ contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit 
             }
 
             uint64 l2BaseGas = l2CrossDomainMessenger.baseGas(payload, 0);
-            address target = address(new GasBurner(type(uint32).max));
+            // Simulate an EIP-7702 delegated target (adds an extra 2,600 cold account access).
+            address target = makeAddr(string.concat("delegatedTarget", vm.toString(i)));
+            vm.etch(target, abi.encodePacked(hex"ef0100", burnerImpl));
             uint256 value = 1 ether;
             bytes memory encoded = Encoding.encodeCrossDomainMessage(
                 Encoding.encodeVersionedNonce({ _nonce: uint240(i + 1), _version: 1 }), alice, target, value, 0, payload
@@ -472,6 +489,7 @@ contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit 
             vm.cool(impl);
             vm.cool(address(addressManager));
             vm.cool(target);
+            vm.cool(burnerImpl);
 
             vm.prank(address(optimismPortal2));
             (bool success,) = address(l1CrossDomainMessenger).call{ gas: l2BaseGas, value: value }(encoded);
@@ -507,6 +525,8 @@ contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit 
         _setPortalL2Sender(address(l2CrossDomainMessenger));
         vm.deal(address(optimismPortal2), value);
         vm.cool(address(l1CrossDomainMessenger));
+        vm.cool(addressManager.getAddress("OVM_L1CrossDomainMessenger"));
+        vm.cool(address(addressManager));
         vm.cool(target);
 
         vm.prank(address(optimismPortal2));
