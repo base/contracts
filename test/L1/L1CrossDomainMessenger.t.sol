@@ -354,18 +354,20 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
             Encoding.encodeCrossDomainMessage(nonce, alice, address(0xbeef), 1 ether, maxMinGas, maxPayload);
         bytes32 msgHash = keccak256(replayCalldata);
 
+        (uint256 standardIntrinsic, uint256 floorTotal) = _eip7623Gas(replayCalldata);
+
         address l1Alias = AddressAliasHelper.applyL1ToL2Alias(address(l1CrossDomainMessenger));
         vm.deal(l1Alias, 1 ether);
         vm.etch(address(0xbeef), address(new Reverter()).code);
         vm.prank(l1Alias);
-        (bool firstOk,) = address(l2CrossDomainMessenger).call{ value: 1 ether, gas: gasLimit }(replayCalldata);
+        (bool firstOk,) =
+            address(l2CrossDomainMessenger).call{ value: 1 ether, gas: gasLimit - standardIntrinsic }(replayCalldata);
         assertTrue(firstOk, "first delivery should record failedMessages without OOG");
         assertTrue(l2CrossDomainMessenger.failedMessages(msgHash), "message should be marked failed on L2");
 
         // Now target accepts the call; replay permissionlessly through L2CrossDomainMessenger Proxy
         // with the exact execution gas available under EIP-7825 (16,777,216 - EIP-7623 intrinsic gas).
         vm.etch(address(0xbeef), hex"");
-        (uint256 standardIntrinsic, uint256 floorTotal) = _eip7623Gas(replayCalldata);
 
         vm.prank(bob);
         uint256 g0 = gasleft();
@@ -378,11 +380,7 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
         assertEq(address(0xbeef).balance, 1 ether, "target should receive bridged ETH on replay");
     }
 
-    function _eip7623Gas(bytes memory _calldata)
-        internal
-        pure
-        returns (uint256 standardIntrinsic_, uint256 floorTotal_)
-    {
+    function _eip7623Gas(bytes memory _calldata) internal pure returns (uint256, uint256) {
         uint256 zeroBytes;
         uint256 nonZeroBytes;
         for (uint256 i = 0; i < _calldata.length; i++) {
@@ -393,8 +391,7 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
             }
         }
         uint256 tokens = zeroBytes + (nonZeroBytes * 4);
-        standardIntrinsic_ = 21_000 + (tokens * 4);
-        floorTotal_ = 21_000 + (tokens * 10);
+        return (21_000 + (tokens * 4), 21_000 + (tokens * 10));
     }
 }
 

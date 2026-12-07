@@ -42,14 +42,6 @@ contract L2CrossDomainMessenger is CrossDomainMessenger, ISemver {
     }
 
     /// @inheritdoc CrossDomainMessenger
-    /// @dev Returns 0 because L2 -> L1 messages are relayed via an internal call from
-    ///      OptimismPortal2 rather than a top-level L1 transaction, so EIP-7623's calldata floor
-    ///      does not apply to the subcall gas limit.
-    function _floorCalldataGas(uint64) internal pure override returns (uint64) {
-        return 0;
-    }
-
-    /// @inheritdoc CrossDomainMessenger
     function _sendMessage(address _to, uint64 _gasLimit, uint256 _value, bytes memory _data) internal override {
         IL2ToL1MessagePasser(payable(Predeploys.L2_TO_L1_MESSAGE_PASSER)).initiateWithdrawal{ value: _value }(
             _to, _gasLimit, _data
@@ -64,5 +56,13 @@ contract L2CrossDomainMessenger is CrossDomainMessenger, ISemver {
     /// @inheritdoc CrossDomainMessenger
     function _isUnsafeTarget(address _target) internal view override returns (bool) {
         return _target == address(this) || _target == address(Predeploys.L2_TO_L1_MESSAGE_PASSER);
+    }
+
+    /// @inheritdoc CrossDomainMessenger
+    /// @dev Returns 0 because L2 -> L1 messages are relayed via an internal call from
+    ///      OptimismPortal2 rather than a top-level L1 transaction, so EIP-7623's calldata floor
+    ///      does not apply to the subcall gas limit.
+    function _floorCalldataGas(uint64) internal pure override returns (uint64) {
+        return 0;
     }
 }

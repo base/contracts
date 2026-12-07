@@ -398,13 +398,6 @@ abstract contract CrossDomainMessenger is
         );
     }
 
-    /// @notice Returns the EIP-7623 calldata floor gas term for a given total message size.
-    /// @param _totalMessageSize Total ABI-encoded message size in bytes.
-    /// @return EIP-7623 calldata floor gas.
-    function _floorCalldataGas(uint64 _totalMessageSize) internal pure virtual returns (uint64) {
-        return _totalMessageSize * FLOOR_CALLDATA_OVERHEAD;
-    }
-
     /// @notice Initializer.
     /// @param _otherMessenger CrossDomainMessenger contract on the other chain.
     function __CrossDomainMessenger_init(CrossDomainMessenger _otherMessenger) internal onlyInitializing {
@@ -441,6 +434,13 @@ abstract contract CrossDomainMessenger is
     /// @param _target Address of the contract to check.
     /// @return Whether or not the address is an unsafe system address.
     function _isUnsafeTarget(address _target) internal view virtual returns (bool);
+
+    /// @notice Returns the EIP-7623 calldata floor gas term for a given total message size.
+    /// @param _totalMessageSize Total ABI-encoded message size in bytes.
+    /// @return EIP-7623 calldata floor gas.
+    function _floorCalldataGas(uint64 _totalMessageSize) internal pure virtual returns (uint64) {
+        return _totalMessageSize * FLOOR_CALLDATA_OVERHEAD;
+    }
 
     /// @notice This function should return true if the contract is paused.
     ///         On L1 this function will check the SystemConfig for its paused status.

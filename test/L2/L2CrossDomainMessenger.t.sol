@@ -20,7 +20,6 @@ import { IL2CrossDomainMessenger } from "interfaces/L2/IL2CrossDomainMessenger.s
 import { IL2ToL1MessagePasser } from "interfaces/L2/IL2ToL1MessagePasser.sol";
 import { IDisputeGame } from "interfaces/L1/proofs/IDisputeGame.sol";
 import { GameStatus } from "src/libraries/bridge/Types.sol";
-import { Claim } from "src/libraries/bridge/LibUDT.sol";
 
 /// @title L2CrossDomainMessenger_TestInit
 /// @notice Reusable test initialization for `L2CrossDomainMessenger` tests.
@@ -34,11 +33,7 @@ abstract contract L2CrossDomainMessenger_TestInit is CommonTest {
     }
 
     /// @notice Computes EIP-7623 standard intrinsic gas and floor gas for raw transaction calldata.
-    function _eip7623Gas(bytes memory _calldata)
-        internal
-        pure
-        returns (uint256 standardIntrinsic_, uint256 floorTotal_)
-    {
+    function _eip7623Gas(bytes memory _calldata) internal pure returns (uint256, uint256) {
         uint256 zeroBytes;
         uint256 nonZeroBytes;
         for (uint256 i = 0; i < _calldata.length; i++) {
@@ -49,8 +44,7 @@ abstract contract L2CrossDomainMessenger_TestInit is CommonTest {
             }
         }
         uint256 tokens = zeroBytes + (nonZeroBytes * 4);
-        standardIntrinsic_ = 21_000 + (tokens * 4);
-        floorTotal_ = 21_000 + (tokens * 10);
+        return (21_000 + (tokens * 4), 21_000 + (tokens * 10));
     }
 }
 
@@ -153,8 +147,6 @@ contract L2CrossDomainMessenger_SendMessage_Test is L2CrossDomainMessenger_TestI
 /// @notice General tests that are not testing any function directly of the
 ///         `L2CrossDomainMessenger` contract.
 contract L2CrossDomainMessenger_Uncategorized_Test is L2CrossDomainMessenger_TestInit {
-    uint256 internal constant l2SenderSlotIndex = 50;
-
     function _versionedNonce(uint16 _version) internal pure returns (uint256) {
         return Encoding.encodeVersionedNonce({ _nonce: 0, _version: _version });
     }
@@ -454,67 +446,12 @@ contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit 
         assertEq(address(0xbeef).balance, 1 ether, "target should receive bridged ETH");
     }
 
-    function _proveAndMatureWithdrawal(Types.WithdrawalTransaction memory _tx)
-        internal
-        returns (bytes32 withdrawalHash_)
-    {
-        bytes32 stateRoot;
-        bytes32 storageRoot;
-        bytes32 outputRoot;
-        bytes[] memory withdrawalProof;
-        (stateRoot, storageRoot, outputRoot, withdrawalHash_, withdrawalProof) =
-            ffi.getProveWithdrawalTransactionInputs(_tx);
-
-        Types.OutputRootProof memory outputRootProof = Types.OutputRootProof({
-            version: bytes32(0),
-            stateRoot: stateRoot,
-            messagePasserStorageRoot: storageRoot,
-            latestBlockhash: bytes32(0)
-        });
-
-        address mockGame = makeAddr("mockGame");
-        uint64 createdAt = uint64(block.timestamp);
-        vm.mockCall(
-            address(disputeGameFactory),
-            abi.encodeCall(disputeGameFactory.gameAtIndex, (0)),
-            abi.encode(optimismPortal2.respectedGameType(), createdAt, IDisputeGame(mockGame))
-        );
-        vm.mockCall(mockGame, abi.encodeCall(IDisputeGame.rootClaim, ()), abi.encode(outputRoot));
-        vm.mockCall(mockGame, abi.encodeCall(IDisputeGame.createdAt, ()), abi.encode(createdAt));
-        vm.mockCall(mockGame, abi.encodeCall(IDisputeGame.resolvedAt, ()), abi.encode(createdAt));
-        vm.mockCall(mockGame, abi.encodeCall(IDisputeGame.status, ()), abi.encode(GameStatus.DEFENDER_WINS));
-        vm.mockCall(
-            address(anchorStateRegistry),
-            abi.encodeCall(anchorStateRegistry.isGameProper, (IDisputeGame(mockGame))),
-            abi.encode(true)
-        );
-        vm.mockCall(
-            address(anchorStateRegistry),
-            abi.encodeCall(anchorStateRegistry.isGameRespected, (IDisputeGame(mockGame))),
-            abi.encode(true)
-        );
-        vm.mockCall(
-            address(anchorStateRegistry),
-            abi.encodeCall(anchorStateRegistry.isGameClaimValid, (IDisputeGame(mockGame))),
-            abi.encode(true)
-        );
-        vm.mockCall(
-            address(anchorStateRegistry),
-            abi.encodeCall(anchorStateRegistry.isGameFinalized, (IDisputeGame(mockGame))),
-            abi.encode(true)
-        );
-
-        vm.warp(block.timestamp + 1);
-        optimismPortal2.proveWithdrawalTransaction(_tx, 0, outputRootProof, withdrawalProof);
-        vm.warp(block.timestamp + optimismPortal2.proofMaturityDelaySeconds() + 1);
-    }
-
     /// @notice Tests that materializing `_message` before `hasMinGas` and `gasleft() - RELAY_RESERVED_GAS`
     ///         prevents post-call OOG across small/medium/large payloads with cold state and ETH value.
     function test_relayMessage_preventsPostCallOOGAcrossSizes_succeeds() external {
         skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
         uint256[4] memory sizes = [uint256(20_000), 48_000, 119_427, 350_016];
-        address impl = EIP1967Helper.getImplementation(address(l1CrossDomainMessenger));
+        address impl = addressManager.getAddress("OVM_L1CrossDomainMessenger");
 
         for (uint256 i = 0; i < sizes.length; i++) {
             bytes memory payload = new bytes(sizes[i]);
@@ -576,5 +513,45 @@ contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit 
         (bool success,) = address(l1CrossDomainMessenger).call{ gas: l2BaseGas, value: value }(encoded);
         assertTrue(success, "L1CrossDomainMessenger call should not OOG");
         assertTrue(l1CrossDomainMessenger.failedMessages(keccak256(encoded)), "message should be marked failed");
+    }
+
+    function _proveAndMatureWithdrawal(Types.WithdrawalTransaction memory _tx) internal returns (bytes32) {
+        bytes32 withdrawalHash = Hashing.hashWithdrawal(_tx);
+        address mockGame = makeAddr("mockGame");
+        uint64 createdAt = uint64(block.timestamp);
+        vm.mockCall(mockGame, abi.encodeCall(IDisputeGame.createdAt, ()), abi.encode(createdAt));
+        vm.mockCall(mockGame, abi.encodeCall(IDisputeGame.resolvedAt, ()), abi.encode(createdAt));
+        vm.mockCall(mockGame, abi.encodeCall(IDisputeGame.status, ()), abi.encode(GameStatus.DEFENDER_WINS));
+        vm.mockCall(
+            address(anchorStateRegistry),
+            abi.encodeCall(anchorStateRegistry.isGameProper, (IDisputeGame(mockGame))),
+            abi.encode(true)
+        );
+        vm.mockCall(
+            address(anchorStateRegistry),
+            abi.encodeCall(anchorStateRegistry.isGameRespected, (IDisputeGame(mockGame))),
+            abi.encode(true)
+        );
+        vm.mockCall(
+            address(anchorStateRegistry),
+            abi.encodeCall(anchorStateRegistry.isGameClaimValid, (IDisputeGame(mockGame))),
+            abi.encode(true)
+        );
+        vm.mockCall(
+            address(anchorStateRegistry),
+            abi.encodeCall(anchorStateRegistry.isGameFinalized, (IDisputeGame(mockGame))),
+            abi.encode(true)
+        );
+
+        // Write `provenWithdrawals[withdrawalHash][address(this)]` directly instead of shelling out
+        // to `go-ffi`, which hits Linux's 128 KB per-argument `MAX_ARG_STRLEN` limit on 350 KB payloads.
+        vm.warp(block.timestamp + 1);
+        StorageSlot memory provenSlot = ForgeArtifacts.getSlot("OptimismPortal2", "provenWithdrawals");
+        bytes32 entrySlot = keccak256(abi.encode(address(this), keccak256(abi.encode(withdrawalHash, provenSlot.slot))));
+        bytes32 packedProven = bytes32(uint256(uint160(mockGame)) | (uint256(uint64(block.timestamp)) << 160));
+        vm.store(address(optimismPortal2), entrySlot, packedProven);
+
+        vm.warp(block.timestamp + optimismPortal2.proofMaturityDelaySeconds() + 1);
+        return withdrawalHash;
     }
 }
