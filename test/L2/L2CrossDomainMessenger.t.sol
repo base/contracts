@@ -6,6 +6,8 @@ import { CommonTest } from "test/setup/CommonTest.sol";
 import { Reverter, GasBurner } from "test/mocks/Callers.sol";
 import { EIP1967Helper } from "test/mocks/EIP1967Helper.sol";
 import { stdError } from "lib/forge-std/src/StdError.sol";
+import { ForgeArtifacts, StorageSlot } from "scripts/libraries/ForgeArtifacts.sol";
+import { Math } from "lib/openzeppelin-contracts/contracts/utils/math/Math.sol";
 
 // Libraries
 import { Hashing } from "src/libraries/Hashing.sol";
@@ -16,11 +18,40 @@ import { AddressAliasHelper } from "src/vendor/AddressAliasHelper.sol";
 // Interfaces
 import { IL2CrossDomainMessenger } from "interfaces/L2/IL2CrossDomainMessenger.sol";
 import { IL2ToL1MessagePasser } from "interfaces/L2/IL2ToL1MessagePasser.sol";
+import { IDisputeGame } from "interfaces/L1/proofs/IDisputeGame.sol";
+import { GameStatus } from "src/libraries/bridge/Types.sol";
+import { Claim } from "src/libraries/bridge/LibUDT.sol";
 
 /// @title L2CrossDomainMessenger_TestInit
 /// @notice Reusable test initialization for `L2CrossDomainMessenger` tests.
 abstract contract L2CrossDomainMessenger_TestInit is CommonTest {
     address internal constant recipient = address(0xabbaacdc);
+
+    /// @notice Sets `OptimismPortal2.l2Sender` to `_sender` using its artifact-resolved storage slot.
+    function _setPortalL2Sender(address _sender) internal {
+        StorageSlot memory senderSlot = ForgeArtifacts.getSlot("OptimismPortal2", "l2Sender");
+        vm.store(address(optimismPortal2), bytes32(senderSlot.slot), bytes32(uint256(uint160(_sender))));
+    }
+
+    /// @notice Computes EIP-7623 standard intrinsic gas and floor gas for raw transaction calldata.
+    function _eip7623Gas(bytes memory _calldata)
+        internal
+        pure
+        returns (uint256 standardIntrinsic_, uint256 floorTotal_)
+    {
+        uint256 zeroBytes;
+        uint256 nonZeroBytes;
+        for (uint256 i = 0; i < _calldata.length; i++) {
+            if (_calldata[i] == 0) {
+                zeroBytes++;
+            } else {
+                nonZeroBytes++;
+            }
+        }
+        uint256 tokens = zeroBytes + (nonZeroBytes * 4);
+        standardIntrinsic_ = 21_000 + (tokens * 4);
+        floorTotal_ = 21_000 + (tokens * 10);
+    }
 }
 
 /// @title L2CrossDomainMessenger_Constructor_Test
@@ -130,10 +161,6 @@ contract L2CrossDomainMessenger_Uncategorized_Test is L2CrossDomainMessenger_Tes
 
     function _l1MessengerAlias() internal view returns (address) {
         return AddressAliasHelper.applyL1ToL2Alias(address(l1CrossDomainMessenger));
-    }
-
-    function _setPortalL2Sender(address _sender) internal {
-        vm.store(address(optimismPortal2), bytes32(l2SenderSlotIndex), bytes32(abi.encode(_sender)));
     }
 
     function _assertMessageStatus(bytes32 _hash, bool _successful, bool _failed) internal view {
@@ -375,57 +402,179 @@ contract L2CrossDomainMessenger_Uncategorized_Test is L2CrossDomainMessenger_Tes
 /// @title L2CrossDomainMessenger_BaseGas_Test
 /// @notice Tests for `L2CrossDomainMessenger.baseGas`.
 contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit {
-    /// @notice Tests that `L2CrossDomainMessenger.baseGas` caps the EIP-7623 calldata floor so large
-    ///         L2 -> L1 messages remain finalizable under EIP-7825's 16,777,216-gas L1 tx cap, while
-    ///         `L1CrossDomainMessenger.baseGas` still enforces the uncapped floor for L1 -> L2 deposits.
-    function test_baseGas_largeMessageCapsEIP7623Floor_succeeds() external view {
+    uint256 internal constant EIP7825_TX_GAS_CAP = 16_777_216;
+
+    /// @notice Tests that a 350,016-byte predominantly non-zero withdrawal finalizes end-to-end
+    ///         through `OptimismPortal2.finalizeWithdrawalTransaction` within EIP-7825's 16,777,216
+    ///         L1 transaction gas cap, while the old uncapped EIP-7623 floor would exceed the cap.
+    function test_baseGas_largeMessageFinalizesUnderEIP7825_succeeds() external {
+        skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
         bytes memory largeMessage = new bytes(350_016);
+        for (uint256 i = 0; i < largeMessage.length; i++) {
+            largeMessage[i] = bytes1(0xab);
+        }
+
         uint64 l2BaseGas = l2CrossDomainMessenger.baseGas(largeMessage, 0);
         uint64 l1BaseGas = l1CrossDomainMessenger.baseGas(largeMessage, 0);
 
-        assertEq(l2BaseGas, 5_910_416, "L2 baseGas should cap EIP-7623 floor");
-        assertEq(l1BaseGas, 14_032_040, "L1 baseGas should retain uncapped EIP-7623 floor");
+        assertEq(l2BaseGas, 5_910_416, "L2 baseGas should omit EIP-7623 floor");
+        assertEq(l1BaseGas, 14_032_040, "L1 baseGas should retain EIP-7623 floor");
+
+        bytes memory relayCalldata = Encoding.encodeCrossDomainMessage(
+            Encoding.encodeVersionedNonce({ _nonce: 0, _version: 1 }), alice, address(0xbeef), 1 ether, 0, largeMessage
+        );
+        Types.WithdrawalTransaction memory withdrawalTx = Types.WithdrawalTransaction({
+            nonce: 0,
+            sender: address(l2CrossDomainMessenger),
+            target: address(l1CrossDomainMessenger),
+            value: 1 ether,
+            gasLimit: l2BaseGas,
+            data: relayCalldata
+        });
+
+        bytes32 withdrawalHash = _proveAndMatureWithdrawal(withdrawalTx);
+
+        vm.deal(address(optimismPortal2), 1 ether);
+        bytes memory finalizeCalldata = abi.encodeCall(optimismPortal2.finalizeWithdrawalTransaction, (withdrawalTx));
+        (uint256 standardIntrinsic, uint256 floorTotal) = _eip7623Gas(finalizeCalldata);
+
+        // Old uncapped L1 baseGas + standard intrinsic gas exceeds EIP-7825's 16,777,216 cap.
+        assertGt(standardIntrinsic + l1BaseGas, EIP7825_TX_GAS_CAP, "uncapped floor should exceed EIP-7825 cap");
+
+        // Finalize with the exact execution gas remaining under EIP-7825.
+        uint256 maxExecGas = EIP7825_TX_GAS_CAP - standardIntrinsic;
+        uint256 g0 = gasleft();
+        (bool ok,) = address(optimismPortal2).call{ gas: maxExecGas }(finalizeCalldata);
+        uint256 totalTxGas = Math.max(standardIntrinsic + (g0 - gasleft()), floorTotal);
+
+        assertTrue(ok, "finalizeWithdrawalTransaction should succeed within EIP-7825 cap");
+        assertLe(totalTxGas, EIP7825_TX_GAS_CAP, "total L1 tx gas should be <= 16,777,216");
+        assertTrue(optimismPortal2.finalizedWithdrawals(withdrawalHash), "withdrawal should be finalized");
+        assertTrue(l1CrossDomainMessenger.successfulMessages(keccak256(relayCalldata)), "message should succeed");
+        assertEq(address(0xbeef).balance, 1 ether, "target should receive bridged ETH");
     }
 
-    /// @notice Tests that `L2CrossDomainMessenger.baseGas` retains enough floor gas on ~48 KB messages
-    ///         so `L1CrossDomainMessenger.relayMessage` does not OOG after a gas-burning target call.
-    function test_baseGas_mediumMessagePreventsPostCallOOG_succeeds() external {
-        bytes memory mediumMessage = new bytes(48_000);
-        uint64 l2BaseGas = l2CrossDomainMessenger.baseGas(mediumMessage, 0);
-        assertEq(l2BaseGas, 1_951_400, "48 KB message should retain bounded floor");
+    function _proveAndMatureWithdrawal(Types.WithdrawalTransaction memory _tx)
+        internal
+        returns (bytes32 withdrawalHash_)
+    {
+        bytes32 stateRoot;
+        bytes32 storageRoot;
+        bytes32 outputRoot;
+        bytes[] memory withdrawalProof;
+        (stateRoot, storageRoot, outputRoot, withdrawalHash_, withdrawalProof) =
+            ffi.getProveWithdrawalTransactionInputs(_tx);
 
-        address target = address(new GasBurner(type(uint32).max));
-        bytes memory encoded = Encoding.encodeCrossDomainMessage(
-            Encoding.encodeVersionedNonce({ _nonce: 0, _version: 1 }), alice, target, 0, 0, mediumMessage
+        Types.OutputRootProof memory outputRootProof = Types.OutputRootProof({
+            version: bytes32(0),
+            stateRoot: stateRoot,
+            messagePasserStorageRoot: storageRoot,
+            latestBlockhash: bytes32(0)
+        });
+
+        address mockGame = makeAddr("mockGame");
+        uint64 createdAt = uint64(block.timestamp);
+        vm.mockCall(
+            address(disputeGameFactory),
+            abi.encodeCall(disputeGameFactory.gameAtIndex, (0)),
+            abi.encode(optimismPortal2.respectedGameType(), createdAt, IDisputeGame(mockGame))
+        );
+        vm.mockCall(mockGame, abi.encodeCall(IDisputeGame.rootClaim, ()), abi.encode(outputRoot));
+        vm.mockCall(mockGame, abi.encodeCall(IDisputeGame.createdAt, ()), abi.encode(createdAt));
+        vm.mockCall(mockGame, abi.encodeCall(IDisputeGame.resolvedAt, ()), abi.encode(createdAt));
+        vm.mockCall(mockGame, abi.encodeCall(IDisputeGame.status, ()), abi.encode(GameStatus.DEFENDER_WINS));
+        vm.mockCall(
+            address(anchorStateRegistry),
+            abi.encodeCall(anchorStateRegistry.isGameProper, (IDisputeGame(mockGame))),
+            abi.encode(true)
+        );
+        vm.mockCall(
+            address(anchorStateRegistry),
+            abi.encodeCall(anchorStateRegistry.isGameRespected, (IDisputeGame(mockGame))),
+            abi.encode(true)
+        );
+        vm.mockCall(
+            address(anchorStateRegistry),
+            abi.encodeCall(anchorStateRegistry.isGameClaimValid, (IDisputeGame(mockGame))),
+            abi.encode(true)
+        );
+        vm.mockCall(
+            address(anchorStateRegistry),
+            abi.encodeCall(anchorStateRegistry.isGameFinalized, (IDisputeGame(mockGame))),
+            abi.encode(true)
         );
 
-        vm.store(address(optimismPortal2), bytes32(uint256(50)), bytes32(abi.encode(address(l2CrossDomainMessenger))));
-        vm.prank(address(optimismPortal2));
-        (bool success,) = address(l1CrossDomainMessenger).call{ gas: l2BaseGas }(encoded);
-        assertTrue(success, "L1CrossDomainMessenger call should not OOG");
-        assertTrue(l1CrossDomainMessenger.failedMessages(keccak256(encoded)), "message should be marked failed");
+        vm.warp(block.timestamp + 1);
+        optimismPortal2.proveWithdrawalTransaction(_tx, 0, outputRootProof, withdrawalProof);
+        vm.warp(block.timestamp + optimismPortal2.proofMaturityDelaySeconds() + 1);
     }
 
-    /// @notice Tests the right edge of the `MAX_FLOOR_CALLDATA_GAS` plateau (119,427 bytes), where
-    ///         `baseGas` is capped at 2,221,000 while pre-call memory expansion is at its plateau peak.
-    function test_baseGas_capPlateauRightEdgePreventsPostCallOOG_succeeds() external {
-        bytes memory plateauMessage = new bytes(119_427);
-        uint64 l2BaseGas = l2CrossDomainMessenger.baseGas(plateauMessage, 0);
-        assertEq(l2BaseGas, 2_221_000, "119,427-byte message should hit MAX_FLOOR_CALLDATA_GAS cap");
+    /// @notice Tests that materializing `_message` before `hasMinGas` and `gasleft() - RELAY_RESERVED_GAS`
+    ///         prevents post-call OOG across small/medium/large payloads with cold state and ETH value.
+    function test_relayMessage_preventsPostCallOOGAcrossSizes_succeeds() external {
+        skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
+        uint256[4] memory sizes = [uint256(20_000), 48_000, 119_427, 350_016];
+        address impl = EIP1967Helper.getImplementation(address(l1CrossDomainMessenger));
 
+        for (uint256 i = 0; i < sizes.length; i++) {
+            bytes memory payload = new bytes(sizes[i]);
+            for (uint256 j = 0; j < payload.length; j += 32) {
+                payload[j] = bytes1(0xcd);
+            }
+
+            uint64 l2BaseGas = l2CrossDomainMessenger.baseGas(payload, 0);
+            address target = address(new GasBurner(type(uint32).max));
+            uint256 value = 1 ether;
+            bytes memory encoded = Encoding.encodeCrossDomainMessage(
+                Encoding.encodeVersionedNonce({ _nonce: uint240(i + 1), _version: 1 }), alice, target, value, 0, payload
+            );
+
+            _setPortalL2Sender(address(l2CrossDomainMessenger));
+            vm.deal(address(optimismPortal2), value);
+            vm.cool(address(l1CrossDomainMessenger));
+            vm.cool(impl);
+            vm.cool(address(addressManager));
+            vm.cool(target);
+
+            vm.prank(address(optimismPortal2));
+            (bool success,) = address(l1CrossDomainMessenger).call{ gas: l2BaseGas, value: value }(encoded);
+            assertTrue(success, "L1CrossDomainMessenger call should not OOG");
+            assertTrue(l1CrossDomainMessenger.failedMessages(keccak256(encoded)), "message should be marked failed");
+        }
+    }
+
+    /// @notice Fuzz tests that `L1CrossDomainMessenger.relayMessage` never OOGs when given
+    ///         `L2CrossDomainMessenger.baseGas` across [13_000, 350_016] bytes with value and minGasLimit.
+    function testFuzz_relayMessage_largePayloadBaseGasSufficient_succeeds(
+        uint256 _size,
+        uint32 _minGasLimit,
+        uint256 _value
+    )
+        external
+    {
+        skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
+        uint256 size = bound(_size, 13_000, 350_016);
+        uint32 minGasLimit = uint32(bound(_minGasLimit, 0, 1_000_000));
+        uint256 value = bound(_value, 0, 10 ether);
+
+        bytes memory payload = new bytes(size);
+        payload[0] = bytes1(0xaa);
+        payload[size - 1] = bytes1(0xbb);
+
+        uint64 l2BaseGas = l2CrossDomainMessenger.baseGas(payload, minGasLimit);
         address target = address(new GasBurner(type(uint32).max));
-        uint256 value = 1 ether;
         bytes memory encoded = Encoding.encodeCrossDomainMessage(
-            Encoding.encodeVersionedNonce({ _nonce: 1, _version: 1 }), alice, target, value, 0, plateauMessage
+            Encoding.encodeVersionedNonce({ _nonce: 99, _version: 1 }), alice, target, value, minGasLimit, payload
         );
 
-        vm.store(address(optimismPortal2), bytes32(uint256(50)), bytes32(abi.encode(address(l2CrossDomainMessenger))));
+        _setPortalL2Sender(address(l2CrossDomainMessenger));
         vm.deal(address(optimismPortal2), value);
         vm.cool(address(l1CrossDomainMessenger));
         vm.cool(target);
+
         vm.prank(address(optimismPortal2));
         (bool success,) = address(l1CrossDomainMessenger).call{ gas: l2BaseGas, value: value }(encoded);
-        assertTrue(success, "L1CrossDomainMessenger call should not OOG at cap plateau edge");
+        assertTrue(success, "L1CrossDomainMessenger call should not OOG");
         assertTrue(l1CrossDomainMessenger.failedMessages(keccak256(encoded)), "message should be marked failed");
     }
 }

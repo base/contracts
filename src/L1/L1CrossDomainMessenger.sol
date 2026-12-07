@@ -35,8 +35,8 @@ contract L1CrossDomainMessenger is CrossDomainMessenger, ProxyAdminOwnedBase, Re
     address private spacer_253_0_20;
 
     /// @notice Semantic version.
-    /// @custom:semver 3.0.0
-    string public constant version = "3.0.0";
+    /// @custom:semver 3.0.1
+    string public constant version = "3.0.1";
 
     /// @notice Contract of the SystemConfig.
     ISystemConfig public systemConfig;

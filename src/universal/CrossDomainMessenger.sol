@@ -275,6 +275,11 @@ abstract contract CrossDomainMessenger is
         //
         // If `xDomainMsgSender` is not the default L2 sender, this function
         // is being re-entered. This marks the message as failed to allow it to be replayed.
+        // Materialize `_message` into memory before checking `hasMinGas` and computing
+        // `gasleft() - RELAY_RESERVED_GAS` so calldata copy and memory expansion costs are paid
+        // up front rather than subtracted from `RELAY_RESERVED_GAS` after the gas check.
+        bytes memory message = _message;
+
         if (
             !SafeCall.hasMinGas(_minGasLimit, RELAY_RESERVED_GAS + RELAY_GAS_CHECK_BUFFER)
                 || xDomainMsgSender != Constants.DEFAULT_L2_SENDER
@@ -295,7 +300,7 @@ abstract contract CrossDomainMessenger is
         }
 
         xDomainMsgSender = _sender;
-        bool success = SafeCall.call(_target, gasleft() - RELAY_RESERVED_GAS, _value, _message);
+        bool success = SafeCall.call(_target, gasleft() - RELAY_RESERVED_GAS, _value, message);
         xDomainMsgSender = Constants.DEFAULT_L2_SENDER;
 
         if (success) {
@@ -354,7 +359,7 @@ abstract contract CrossDomainMessenger is
     /// @param _message     Message to compute the amount of required gas for.
     /// @param _minGasLimit Minimum desired gas limit when message goes to target.
     /// @return Amount of gas required to guarantee message receipt.
-    function baseGas(bytes memory _message, uint32 _minGasLimit) public pure virtual returns (uint64) {
+    function baseGas(bytes memory _message, uint32 _minGasLimit) public pure returns (uint64) {
         // Base gas should really be computed on the fully encoded message but that would break the
         // expected API, so we instead just add the encoding overhead to the message length inside
         // of this function.
@@ -383,16 +388,21 @@ abstract contract CrossDomainMessenger is
 
         // Finally, replicate the transaction cost formula as defined after EIP-7623. This is
         // relevant in the L1 -> L2 case because deposits execute as top-level L2 transactions whose
-        // cost is floored by calldata size. L2CrossDomainMessenger overrides this to cap the floor
-        // because L2 -> L1 withdrawals are relayed via an internal call from OptimismPortal2. We
-        // don't need to account for the contract creation case because this is always a call to
-        // relayMessage.
+        // cost is floored by calldata size. L2CrossDomainMessenger overrides `_floorCalldataGas`
+        // to return 0 because L2 -> L1 withdrawals are relayed via an internal call from
+        // OptimismPortal2. We don't need to account for the contract creation case because this is
+        // always a call to relayMessage.
         return TX_BASE_GAS
             + uint64(
-            Math.max(
-            executionGas + (totalMessageSize * MIN_GAS_CALLDATA_OVERHEAD), (totalMessageSize * FLOOR_CALLDATA_OVERHEAD)
-        )
+            Math.max(executionGas + (totalMessageSize * MIN_GAS_CALLDATA_OVERHEAD), _floorCalldataGas(totalMessageSize))
         );
+    }
+
+    /// @notice Returns the EIP-7623 calldata floor gas term for a given total message size.
+    /// @param _totalMessageSize Total ABI-encoded message size in bytes.
+    /// @return EIP-7623 calldata floor gas.
+    function _floorCalldataGas(uint64 _totalMessageSize) internal pure virtual returns (uint64) {
+        return _totalMessageSize * FLOOR_CALLDATA_OVERHEAD;
     }
 
     /// @notice Initializer.

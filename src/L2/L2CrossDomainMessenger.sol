@@ -5,7 +5,6 @@ pragma solidity 0.8.15;
 import { CrossDomainMessenger } from "src/universal/CrossDomainMessenger.sol";
 
 // Libraries
-import { Math } from "lib/openzeppelin-contracts/contracts/utils/math/Math.sol";
 import { AddressAliasHelper } from "src/vendor/AddressAliasHelper.sol";
 import { Predeploys } from "src/libraries/Predeploys.sol";
 
@@ -22,11 +21,6 @@ import { IL2ToL1MessagePasser } from "interfaces/L2/IL2ToL1MessagePasser.sol";
 contract L2CrossDomainMessenger is CrossDomainMessenger, ISemver {
     /// @custom:semver 2.2.1
     string public constant version = "2.2.1";
-
-    /// @notice Upper bound on the EIP-7623 floor term in `baseGas` for L2 -> L1 messages. Preserves
-    ///         the post-call gas buffer for ~38-77 KB messages while keeping ~350 KB+ withdrawals
-    ///         finalizable under EIP-7825's 16,777,216-gas L1 transaction cap.
-    uint64 private constant MAX_FLOOR_CALLDATA_GAS = 2_200_000;
 
     /// @notice Constructs the L2CrossDomainMessenger contract.
     constructor() {
@@ -48,19 +42,11 @@ contract L2CrossDomainMessenger is CrossDomainMessenger, ISemver {
     }
 
     /// @inheritdoc CrossDomainMessenger
-    /// @dev Caps the EIP-7623 calldata floor (`FLOOR_CALLDATA_OVERHEAD`) at `MAX_FLOOR_CALLDATA_GAS`
-    ///      because L2 -> L1 messages are relayed via an internal call from OptimismPortal2 rather
-    ///      than a top-level L1 transaction. An uncapped floor inflates `gasLimit` enough that large
-    ///      withdrawals (~350 KB) exceed EIP-7825's 16,777,216-gas L1 transaction cap, while keeping
-    ///      a bounded floor prevents a post-call OOG trough on medium (~38-77 KB) messages.
-    function baseGas(bytes memory _message, uint32 _minGasLimit) public pure override returns (uint64) {
-        uint64 executionGas = uint64(
-            RELAY_CONSTANT_OVERHEAD + RELAY_CALL_OVERHEAD + RELAY_RESERVED_GAS + RELAY_GAS_CHECK_BUFFER
-                + ((_minGasLimit * MIN_GAS_DYNAMIC_OVERHEAD_NUMERATOR) / MIN_GAS_DYNAMIC_OVERHEAD_DENOMINATOR)
-        );
-        uint64 totalMessageSize = uint64(_message.length + ENCODING_OVERHEAD);
-        uint64 floorGas = uint64(Math.min(uint256(totalMessageSize) * FLOOR_CALLDATA_OVERHEAD, MAX_FLOOR_CALLDATA_GAS));
-        return TX_BASE_GAS + uint64(Math.max(executionGas + (totalMessageSize * MIN_GAS_CALLDATA_OVERHEAD), floorGas));
+    /// @dev Returns 0 because L2 -> L1 messages are relayed via an internal call from
+    ///      OptimismPortal2 rather than a top-level L1 transaction, so EIP-7623's calldata floor
+    ///      does not apply to the subcall gas limit.
+    function _floorCalldataGas(uint64) internal pure override returns (uint64) {
+        return 0;
     }
 
     /// @inheritdoc CrossDomainMessenger
