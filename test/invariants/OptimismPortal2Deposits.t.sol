@@ -7,7 +7,7 @@ import { IResourceMetering } from "interfaces/L1/IResourceMetering.sol";
 import { ISystemConfig } from "interfaces/L1/ISystemConfig.sol";
 import { Constants } from "src/libraries/Constants.sol";
 import { AddressAliasHelper } from "src/vendor/AddressAliasHelper.sol";
-import { OptimismPortal2_TestInit } from "test/L1/OptimismPortal2.t.sol";
+import { CommonTest } from "test/setup/CommonTest.sol";
 
 /// @title OptimismPortal2_Deposit_Harness
 /// @notice Stateful handler driving `OptimismPortal2` deposits, `donateETH`, `ResourceMetering`, and address aliasing.
@@ -44,6 +44,7 @@ contract OptimismPortal2_Deposit_Harness {
     uint256 private constant DEPOSIT_VERSION = 0;
     uint64 private constant RECEIVE_DEFAULT_GAS_LIMIT = 100_000;
     uint64 private constant FULL_BURN_GAS_THRESHOLD = 200_000;
+    uint256 private constant MAX_DEPOSIT_GAS_OVERHEAD = 90_000;
     bytes32 private constant TRANSACTION_DEPOSITED_TOPIC =
         keccak256("TransactionDeposited(address,address,uint256,bytes)");
     address private constant DEPOSIT_EOA = address(0xE0A1);
@@ -203,11 +204,10 @@ contract OptimismPortal2_Deposit_Harness {
             uint256 expectedGasCost =
                 (uint256(_dep.gasLimit) * uint256(newBaseFee)) / (l1BaseFee > 1 gwei ? l1BaseFee : 1 gwei);
             require(gasUsed >= expectedGasCost, "deposit: ResourceMetering burned less gas than resource cost");
-            if (l1BaseFee < 1 gwei) {
-                require(
-                    gasUsed < expectedGasCost * 2 + 100_000, "deposit: ResourceMetering ignored 1 gwei L1 basefee floor"
-                );
-            }
+            require(
+                gasUsed <= expectedGasCost + MAX_DEPOSIT_GAS_OVERHEAD,
+                "deposit: ResourceMetering burned excessive gas or ignored 1 gwei L1 basefee floor"
+            );
         } else {
             _vm.getRecordedLogs();
             require(expectOog, "deposit: valid deposit unexpectedly reverted");
@@ -314,8 +314,10 @@ contract OptimismPortal2_Deposit_Harness {
         require(_portal.minimumGasLimit(_dataLen) == minRequired, "deposit: minimumGasLimit disagrees with model");
         (, uint64 oldBoughtGas, uint64 oldBlockNum) = _portal.params();
         if (oldBlockNum == block.number && oldBoughtGas > 0 && (_gasSeed & 1) == 0) {
-            // Target cumulative same-block OutOfGas with an individually valid gasLimit <= maxResourceLimit.
-            uint64 minOverflow = uint64(uint256(maxLimit) - oldBoughtGas + 1);
+            uint256 remaining = uint256(maxLimit) - oldBoughtGas;
+            // Alternate between hitting exact maxResourceLimit (`==` must succeed) and overflowing by 1 (`>` must OOG).
+            if ((_gasSeed & 2) == 0 && remaining >= minRequired) return uint64(remaining);
+            uint64 minOverflow = uint64(remaining + 1);
             if (minOverflow < minRequired) minOverflow = minRequired;
             if (minOverflow <= maxLimit) return minOverflow;
         }
@@ -367,7 +369,7 @@ contract OptimismPortal2_Deposit_Harness {
 /// @title OptimismPortal2_Deposits_Invariant_Test
 /// @notice Stateful invariant suite for `OptimismPortal2` deposits, `ResourceMetering`, aliasing, and pause
 /// independence.
-contract OptimismPortal2_Deposits_Invariant_Test is OptimismPortal2_TestInit {
+contract OptimismPortal2_Deposits_Invariant_Test is CommonTest {
     OptimismPortal2_Deposit_Harness private _handler;
     IResourceMetering.ResourceConfig private _resourceConfig;
     uint256 private _initialBalance;
@@ -378,9 +380,9 @@ contract OptimismPortal2_Deposits_Invariant_Test is OptimismPortal2_TestInit {
     ///                   contract/EOA/7702 rules; deposits stay live while paused; and ETH balances reconcile exactly.
     function invariant_optimismPortal2Deposits() external view {
         (uint128 prevBaseFee, uint64 prevBoughtGas, uint64 prevBlockNum) = optimismPortal2.params();
-        assertEq(prevBaseFee, _handler.ghostPrevBaseFee(), "resource base fee disagrees with model");
-        assertEq(prevBoughtGas, _handler.ghostPrevBoughtGas(), "bought gas disagrees with model");
-        assertEq(prevBlockNum, _handler.ghostPrevBlockNum(), "resource block disagrees with model");
+        assertEq(prevBaseFee, _handler.ghostPrevBaseFee(), "resource base fee drifted outside deposit");
+        assertEq(prevBoughtGas, _handler.ghostPrevBoughtGas(), "bought gas drifted outside deposit");
+        assertEq(prevBlockNum, _handler.ghostPrevBlockNum(), "resource block drifted outside deposit");
         assertLe(prevBoughtGas, _resourceConfig.maxResourceLimit, "bought gas exceeds max resource limit");
         assertGe(prevBaseFee, _resourceConfig.minimumBaseFee, "base fee below minimum");
         assertLe(prevBaseFee, _resourceConfig.maximumBaseFee, "base fee exceeds maximum");

@@ -275,39 +275,11 @@ contract OptimismPortal2_Withdrawal_Harness {
 
     function prove(uint256 _withdrawalIdx, uint256 _gameIdx, bool _useAltSubmitter) external {
         (uint256 wIdx, uint256 gIdx) = _selectProveTarget(_withdrawalIdx, _gameIdx);
-        Withdrawal storage withdrawal = _withdrawals[wIdx];
-        GameRef storage gameRef = _games[wIdx][gIdx];
+        _prove(wIdx, gIdx, _useAltSubmitter);
+    }
 
-        uint256 faultMask = _proveFaultMask(gameRef.game);
-        address submitter = _useAltSubmitter ? ALT_SUBMITTER : address(this);
-        _vm.recordLogs();
-        if (_useAltSubmitter) _vm.prank(ALT_SUBMITTER);
-        try _portal.proveWithdrawalTransaction(
-            withdrawal.transaction, gameRef.index, withdrawal.outputRootProof, withdrawal.withdrawalProof
-        ) {
-            require(faultMask == 0, "prove: ineligible proof succeeded");
-            _ghostProven[withdrawal.hash][submitter] = GhostProof(gameRef.game, uint64(block.timestamp));
-            ++ghostSubmitterCount[withdrawal.hash];
-            _verifyProvenLogs(_vm.getRecordedLogs(), withdrawal, submitter);
-
-            (IDisputeGame actualGame, uint64 actualTs) = _portal.provenWithdrawals(withdrawal.hash, submitter);
-            require(
-                address(actualGame) == address(gameRef.game) && actualTs == uint64(block.timestamp),
-                "prove: provenWithdrawals disagrees with model"
-            );
-            require(
-                _portal.numProofSubmitters(withdrawal.hash) == ghostSubmitterCount[withdrawal.hash],
-                "prove: numProofSubmitters disagrees with model"
-            );
-            require(
-                _portal.proofSubmitters(withdrawal.hash, ghostSubmitterCount[withdrawal.hash] - 1) == submitter,
-                "prove: proofSubmitters entry disagrees with model"
-            );
-        } catch (bytes memory reason) {
-            _vm.getRecordedLogs();
-            require(faultMask != 0, "prove: eligible proof unexpectedly reverted");
-            require(matchesFaultMask(reason, faultMask), "prove: revert selector not in active fault set");
-        }
+    function proveDirect(uint256 _withdrawalIdx, uint256 _gameIdx, bool _useAltSubmitter) external {
+        _prove(_withdrawalIdx, _gameIdx, _useAltSubmitter);
     }
 
     function resolve(uint256 _withdrawalIdx, uint256 _gameIdx) external {
@@ -513,6 +485,42 @@ contract OptimismPortal2_Withdrawal_Harness {
         require(matchesFaultMask(_reason, _faultMask), "finalize: revert selector not in active fault set");
     }
 
+    function _prove(uint256 _wIdx, uint256 _gIdx, bool _useAltSubmitter) private {
+        Withdrawal storage withdrawal = _withdrawals[_wIdx];
+        GameRef storage gameRef = _games[_wIdx][_gIdx];
+
+        uint256 faultMask = _proveFaultMask(gameRef.game);
+        address submitter = _useAltSubmitter ? ALT_SUBMITTER : address(this);
+        _vm.recordLogs();
+        if (_useAltSubmitter) _vm.prank(ALT_SUBMITTER);
+        try _portal.proveWithdrawalTransaction(
+            withdrawal.transaction, gameRef.index, withdrawal.outputRootProof, withdrawal.withdrawalProof
+        ) {
+            require(faultMask == 0, "prove: ineligible proof succeeded");
+            _ghostProven[withdrawal.hash][submitter] = GhostProof(gameRef.game, uint64(block.timestamp));
+            ++ghostSubmitterCount[withdrawal.hash];
+            _verifyProvenLogs(_vm.getRecordedLogs(), withdrawal, submitter);
+
+            (IDisputeGame actualGame, uint64 actualTs) = _portal.provenWithdrawals(withdrawal.hash, submitter);
+            require(
+                address(actualGame) == address(gameRef.game) && actualTs == uint64(block.timestamp),
+                "prove: provenWithdrawals disagrees with model"
+            );
+            require(
+                _portal.numProofSubmitters(withdrawal.hash) == ghostSubmitterCount[withdrawal.hash],
+                "prove: numProofSubmitters disagrees with model"
+            );
+            require(
+                _portal.proofSubmitters(withdrawal.hash, ghostSubmitterCount[withdrawal.hash] - 1) == submitter,
+                "prove: proofSubmitters entry disagrees with model"
+            );
+        } catch (bytes memory reason) {
+            _vm.getRecordedLogs();
+            require(faultMask != 0, "prove: eligible proof unexpectedly reverted");
+            require(matchesFaultMask(reason, faultMask), "prove: revert selector not in active fault set");
+        }
+    }
+
     function _verifyProvenLogs(Vm.Log[] memory _logs, Withdrawal storage _withdrawal, address _submitter) private view {
         uint256 provenMatches;
         uint256 ext1Matches;
@@ -557,6 +565,7 @@ contract OptimismPortal2_Withdrawal_Harness {
 
     function _proveFaultMask(IDisputeGame _game) private view returns (uint256) {
         uint256 mask;
+        // Pin `_assertNotPaused()` precedence over `isGameProper()`'s pause check, matching `_finalizeFaultMask`.
         if (expectedPaused()) mask |= FAULT_PAUSED;
         if (_blacklisted[_game] || _game.createdAt().raw() <= trackedRetirementTimestamp) {
             mask |= FAULT_IMPROPER_GAME;
@@ -903,7 +912,7 @@ contract OptimismPortal2_Withdrawals_Invariant_Test is OptimismPortal2_TestInit 
             _buildWithdrawalTx(delegatedTarget, 5, 0.3 ether, 100_000, _defaultTx.data), true, true, false
         );
         vm.warp(block.timestamp + 1);
-        _handler.prove(_withdrawalHashes.length - 1, 0, true);
+        _handler.proveDirect(_withdrawalHashes.length - 1, 0, true);
         (IDisputeGame delegatedProvenGame,) =
             optimismPortal2.provenWithdrawals(_withdrawalHashes[_withdrawalHashes.length - 1], _handler.ALT_SUBMITTER());
         assertEq(address(delegatedProvenGame), address(delegatedGame), "delegated fixture was not proven");
@@ -1000,7 +1009,7 @@ contract OptimismPortal2_Withdrawals_Invariant_Test is OptimismPortal2_TestInit 
         _withdrawalHashes.push(_withdrawal.hash);
         if (_proveNow) {
             vm.warp(block.timestamp + 1);
-            _handler.prove(_withdrawalHashes.length - 1, 0, false);
+            _handler.proveDirect(_withdrawalHashes.length - 1, 0, false);
             (IDisputeGame provenGame,) = optimismPortal2.provenWithdrawals(_withdrawal.hash, address(_handler));
             assertEq(address(provenGame), address(_game), "fixture withdrawal was not proven");
         }
