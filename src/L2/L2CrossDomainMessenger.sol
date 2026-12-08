@@ -19,8 +19,8 @@ import { IL2ToL1MessagePasser } from "interfaces/L2/IL2ToL1MessagePasser.sol";
 ///         L2 on the L2 side. Users are generally encouraged to use this contract instead of lower
 ///         level message passing contracts.
 contract L2CrossDomainMessenger is CrossDomainMessenger, ISemver {
-    /// @custom:semver 2.2.0
-    string public constant version = "2.2.0";
+    /// @custom:semver 2.2.1
+    string public constant version = "2.2.1";
 
     /// @notice Constructs the L2CrossDomainMessenger contract.
     constructor() {
@@ -56,5 +56,18 @@ contract L2CrossDomainMessenger is CrossDomainMessenger, ISemver {
     /// @inheritdoc CrossDomainMessenger
     function _isUnsafeTarget(address _target) internal view override returns (bool) {
         return _target == address(this) || _target == address(Predeploys.L2_TO_L1_MESSAGE_PASSER);
+    }
+
+    /// @inheritdoc CrossDomainMessenger
+    /// @dev Returns 0 because L2 -> L1 messages are relayed via an internal call from
+    ///      OptimismPortal2 rather than a top-level L1 transaction, so EIP-7623's calldata floor
+    ///      does not apply to the subcall gas limit. `FLOOR_CALLDATA_OVERHEAD` remains inherited as
+    ///      40 for ABI compatibility, but `L2CrossDomainMessenger.baseGas` does not apply it.
+    ///      UPGRADE ORDERING: `L1CrossDomainMessenger` 4.0.0+ (which materializes `_message` before
+    ///      `hasMinGas` and `gasleft() - RELAY_RESERVED_GAS`) MUST be live on L1 before deploying
+    ///      this L2 upgrade; otherwise 35-80 KB withdrawals can OOG post-call on L1 3.0.0 without
+    ///      recording `failedMessages`.
+    function _floorCalldataGas(uint64) internal pure override returns (uint64) {
+        return 0;
     }
 }

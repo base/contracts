@@ -120,7 +120,9 @@ abstract contract CrossDomainMessenger is
     uint64 public constant TX_BASE_GAS = 21_000;
 
     /// @notice Floor overhead per byte of non-zero calldata in a message. Calldata floor was
-    ///         introduced in EIP-7623.
+    ///         introduced in EIP-7623. Note: `L2CrossDomainMessenger.baseGas` overrides
+    ///         `_floorCalldataGas` to 0 and does not apply this constant; it remains public on
+    ///         `L2CrossDomainMessenger` for ABI compatibility.
     uint64 public constant FLOOR_CALLDATA_OVERHEAD = 40;
 
     /// @notice Overhead added to the internal message data when the full call to relayMessage is
@@ -237,17 +239,23 @@ abstract contract CrossDomainMessenger is
         (, uint16 version) = Encoding.decodeVersionedNonce(_nonce);
         require(version < 2, "CrossDomainMessenger: only version 0 or 1 messages are supported at this time");
 
+        // Materialize `_message` into memory once up front and reuse it for hashing and `SafeCall.call`.
+        // Doing so avoids a redundant calldata-to-memory copy and ensures memory expansion is paid
+        // before `hasMinGas` and `gasleft() - RELAY_RESERVED_GAS` rather than subtracted from
+        // `RELAY_RESERVED_GAS` after the gas check.
+        bytes memory message = _message;
+
         // If the message is version 0, then it's a migrated legacy withdrawal. We therefore need
         // to check that the legacy version of the message has not already been relayed.
         if (version == 0) {
-            bytes32 oldHash = Hashing.hashCrossDomainMessageV0(_target, _sender, _message, _nonce);
+            bytes32 oldHash = Hashing.hashCrossDomainMessageV0(_target, _sender, message, _nonce);
             require(successfulMessages[oldHash] == false, "CrossDomainMessenger: legacy withdrawal already relayed");
         }
 
         // We use the v1 message hash as the unique identifier for the message because it commits
         // to the value and minimum gas limit of the message.
         bytes32 versionedHash =
-            Hashing.hashCrossDomainMessageV1(_nonce, _sender, _target, _value, _minGasLimit, _message);
+            Hashing.hashCrossDomainMessageV1(_nonce, _sender, _target, _value, _minGasLimit, message);
 
         if (_isOtherMessenger()) {
             // These properties should always hold when the message is first submitted (as
@@ -295,7 +303,7 @@ abstract contract CrossDomainMessenger is
         }
 
         xDomainMsgSender = _sender;
-        bool success = SafeCall.call(_target, gasleft() - RELAY_RESERVED_GAS, _value, _message);
+        bool success = SafeCall.call(_target, gasleft() - RELAY_RESERVED_GAS, _value, message);
         xDomainMsgSender = Constants.DEFAULT_L2_SENDER;
 
         if (success) {
@@ -382,15 +390,14 @@ abstract contract CrossDomainMessenger is
         uint64 totalMessageSize = uint64(_message.length + ENCODING_OVERHEAD);
 
         // Finally, replicate the transaction cost formula as defined after EIP-7623. This is
-        // mostly relevant in the L1 -> L2 case because we need to be able to cover the intrinsic
-        // cost of the message but it doesn't hurt in the L2 -> L1 case. After EIP-7623, the cost
-        // of a transaction is floored by its calldata size. We don't need to account for the
-        // contract creation case because this is always a call to relayMessage.
+        // relevant in the L1 -> L2 case because deposits execute as top-level L2 transactions whose
+        // cost is floored by calldata size. L2CrossDomainMessenger overrides `_floorCalldataGas`
+        // to return 0 because L2 -> L1 withdrawals are relayed via an internal call from
+        // OptimismPortal2. We don't need to account for the contract creation case because this is
+        // always a call to relayMessage.
         return TX_BASE_GAS
             + uint64(
-            Math.max(
-            executionGas + (totalMessageSize * MIN_GAS_CALLDATA_OVERHEAD), (totalMessageSize * FLOOR_CALLDATA_OVERHEAD)
-        )
+            Math.max(executionGas + (totalMessageSize * MIN_GAS_CALLDATA_OVERHEAD), _floorCalldataGas(totalMessageSize))
         );
     }
 
@@ -430,6 +437,13 @@ abstract contract CrossDomainMessenger is
     /// @param _target Address of the contract to check.
     /// @return Whether or not the address is an unsafe system address.
     function _isUnsafeTarget(address _target) internal view virtual returns (bool);
+
+    /// @notice Returns the EIP-7623 calldata floor gas term for a given total message size.
+    /// @param _totalMessageSize Total ABI-encoded message size in bytes.
+    /// @return EIP-7623 calldata floor gas.
+    function _floorCalldataGas(uint64 _totalMessageSize) internal pure virtual returns (uint64) {
+        return _totalMessageSize * FLOOR_CALLDATA_OVERHEAD;
+    }
 
     /// @notice This function should return true if the contract is paused.
     ///         On L1 this function will check the SystemConfig for its paused status.
