@@ -118,8 +118,24 @@ contract TEEVerifierTest is Test {
         verifier.verify(shortProof, IMAGE_ID, TEST_JOURNAL);
     }
 
+    function test_verify_overlongProof_reverts() public {
+        bytes memory proofBytes = bytes.concat(_proofFor(PROPOSER, SIGNER_PRIVATE_KEY, TEST_JOURNAL), hex"00");
+
+        vm.expectRevert(TEEVerifier.InvalidProofFormat.selector);
+        verifier.verify(proofBytes, IMAGE_ID, TEST_JOURNAL);
+    }
+
+    function testFuzz_verify_invalidProofLength_reverts(uint8 length) public {
+        vm.assume(length != 85);
+        bytes memory proofBytes = new bytes(length);
+
+        vm.expectRevert(TEEVerifier.InvalidProofFormat.selector);
+        verifier.verify(proofBytes, IMAGE_ID, TEST_JOURNAL);
+    }
+
     function testConstants() public view {
         assertEq(address(verifier.TEE_PROVER_REGISTRY()), address(teeProverRegistry));
+        assertEq(verifier.version(), "0.2.1");
     }
 
     function _proofFor(address proposer, uint256 privateKey, bytes32 journal) internal pure returns (bytes memory) {
