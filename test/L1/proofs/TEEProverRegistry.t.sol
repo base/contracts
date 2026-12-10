@@ -28,6 +28,8 @@ contract MockAggregateVerifierForRegistry {
     }
 }
 
+/// @dev Returns a non-zero hash only while `registry.gameType()` still holds `expectedGameType`, proving `setGameType`
+///      validates the candidate before mutating storage.
 contract MockAggregateVerifierCheckingGameType {
     TEEProverRegistry private immutable _registry;
     GameType private immutable _expectedGameType;
