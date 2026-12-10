@@ -325,6 +325,27 @@ contract SystemDeploy_Test is Test, SystemDeployAssertions {
         systemDeploy.deploy(input);
     }
 
+    /// @notice Deployed TEEProverRegistry implementation and proxy must both reject reinitialization; the bare
+    /// implementation must be locked at type(uint8).max rather than initialized to sentinel addresses.
+    function test_deploy_teeProverRegistryCannotReinitialize_succeeds() public {
+        SystemDeploy.DeployOutput memory output = systemDeploy.deploy(_defaultDeployInput());
+
+        address impl = output.impls.teeProverRegistryImpl;
+        address proxy = address(output.opChain.teeProverRegistryProxy);
+        assertEq(EIP1967Helper.getImplementation(proxy), impl, "implementation");
+
+        assertEq(uint8(uint256(vm.load(impl, bytes32(0)))), type(uint8).max, "impl _initialized");
+        assertEq(TEEProverRegistry(impl).owner(), address(0), "impl owner");
+        assertEq(TEEProverRegistry(impl).manager(), address(0), "impl manager");
+        assertEq(uint8(uint256(vm.load(proxy, bytes32(0)))), 1, "proxy _initialized");
+
+        vm.expectRevert("Initializable: contract is already initialized");
+        TEEProverRegistry(impl).initialize(owner, owner, new address[](0), GameType.wrap(0));
+
+        vm.expectRevert("Initializable: contract is already initialized");
+        TEEProverRegistry(proxy).initialize(owner, owner, new address[](0), GameType.wrap(0));
+    }
+
     /// @notice Returns a deploy input for a second chain that reuses the implementations of a completed deploy.
     function _reuseImplementationsInput() internal returns (SystemDeploy.DeployInput memory input_) {
         input_ = _defaultDeployInput();

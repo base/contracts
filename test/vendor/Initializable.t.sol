@@ -230,13 +230,19 @@ contract Initializer_Test is CommonTest {
         // uint8, so it cannot be tested by this framework. It is excluded below.
 
         if (address(teeProverRegistry) != address(0)) {
+            initCalldata = abi.encodeCall(
+                TEEProverRegistry.initialize, (address(0), address(0), new address[](0), GameType.wrap(0))
+            );
             contracts.push(
                 InitializeableContract({
                     name: "TEEProverRegistryImpl",
-                    target: address(teeProverRegistry),
-                    initCalldata: abi.encodeCall(
-                        TEEProverRegistry.initialize, (address(0), address(0), new address[](0), GameType.wrap(0))
-                    )
+                    target: EIP1967Helper.getImplementation(address(teeProverRegistry)),
+                    initCalldata: initCalldata
+                })
+            );
+            contracts.push(
+                InitializeableContract({
+                    name: "TEEProverRegistryProxy", target: address(teeProverRegistry), initCalldata: initCalldata
                 })
             );
         }

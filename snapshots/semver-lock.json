@@ -40,8 +40,8 @@
     "sourceCodeHash": "0x7f3c5c00b0eaca0a6f475a70fb5401f7db9bfaaf634849aec79202a40c30253b"
   },
   "src/L1/proofs/tee/TEEProverRegistry.sol:TEEProverRegistry": {
-    "initCodeHash": "0x380af47d78626bd0af4bb45769a9c184d6ea22adf60877ea9765129a28a3ffd6",
-    "sourceCodeHash": "0x463d71d1cd9a4e912a936d2e329959c89a2f37e76b8cf9e759a2457f12909c1b"
+    "initCodeHash": "0x7d7c32fdda79a3f3ab5fa35200e10f031a821d12147ce01422074534c3c3101c",
+    "sourceCodeHash": "0x984c32ba78978fba5854b386029f72382d17466da181fde63879d7273771895f"
   },
   "src/L1/proofs/tee/TEEVerifier.sol:TEEVerifier": {
     "initCodeHash": "0x655576cc21cc5c603d55fb4dd2a2f0ef57b11deeaabd3e539b0a70a5f7e2c9af",
