@@ -39,7 +39,7 @@ interface IDisputeGameFactory is IProxyAdminOwnedBase, IReinitializableBase {
         GameType _gameType,
         Claim _rootClaim,
         bytes memory _extraData,
-        bytes memory initData
+        bytes memory _initData
     )
         external
         payable
