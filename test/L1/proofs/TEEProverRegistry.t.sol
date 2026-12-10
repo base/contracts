@@ -28,6 +28,21 @@ contract MockAggregateVerifierForRegistry {
     }
 }
 
+contract MockAggregateVerifierCheckingGameType {
+    TEEProverRegistry private immutable _registry;
+    GameType private immutable _expectedGameType;
+
+    constructor(TEEProverRegistry registry, GameType expectedGameType) {
+        _registry = registry;
+        _expectedGameType = expectedGameType;
+    }
+
+    function TEE_IMAGE_HASH() external view returns (bytes32) {
+        if (GameType.unwrap(_registry.gameType()) != GameType.unwrap(_expectedGameType)) return bytes32(0);
+        return bytes32(uint256(1));
+    }
+}
+
 contract MockDisputeGameFactoryForRegistry {
     IDisputeGame internal immutable _impl;
 
@@ -67,6 +82,7 @@ contract TEEProverRegistryTest is Test {
     event SignerRegistered(address indexed signer);
     event SignerDeregistered(address indexed signer);
     event ProposerSet(address indexed proposer, bool isValid);
+    event GameTypeUpdated(GameType gameType);
 
     function setUp() public {
         owner = makeAddr("owner");
@@ -132,10 +148,23 @@ contract TEEProverRegistryTest is Test {
         new TEEProverRegistry({ nitroValidator: INitroValidator(address(0)), factory: factory });
     }
 
+    function test_constructor_disablesInitializers_succeeds() public {
+        TEEProverRegistry impl = new TEEProverRegistry({
+            nitroValidator: teeProverRegistry.NITRO_VALIDATOR(), factory: teeProverRegistry.DISPUTE_GAME_FACTORY()
+        });
+
+        assertEq(impl.owner(), address(0));
+        assertEq(impl.manager(), address(0));
+        assertEq(uint8(uint256(vm.load(address(impl), bytes32(0)))), type(uint8).max);
+
+        vm.expectRevert("Initializable: contract is already initialized");
+        impl.initialize(owner, manager, new address[](0), TEST_GAME_TYPE);
+    }
+
     function testInitialization() public view {
         assertEq(teeProverRegistry.owner(), owner);
         assertEq(teeProverRegistry.manager(), manager);
-        assertEq(teeProverRegistry.version(), "0.6.1");
+        assertEq(teeProverRegistry.version(), "0.6.2");
     }
 
     function testInitializationWithProposers() public {
@@ -155,6 +184,66 @@ contract TEEProverRegistryTest is Test {
 
     function testInitializationWithEmptyProposers() public view {
         assertFalse(teeProverRegistry.isValidProposer(address(0)));
+    }
+
+    function test_setGameType_validImageHash_succeeds() public {
+        GameType newGameType = GameType.wrap(622);
+        MockAggregateVerifierCheckingGameType verifier =
+            new MockAggregateVerifierCheckingGameType(teeProverRegistry, TEST_GAME_TYPE);
+        vm.mockCall(
+            address(teeProverRegistry.DISPUTE_GAME_FACTORY()),
+            abi.encodeCall(IDisputeGameFactory.gameImpls, (newGameType)),
+            abi.encode(address(verifier))
+        );
+
+        vm.expectEmit(address(teeProverRegistry));
+        emit GameTypeUpdated(newGameType);
+
+        vm.prank(owner);
+        teeProverRegistry.setGameType(newGameType);
+
+        assertEq(GameType.unwrap(teeProverRegistry.gameType()), GameType.unwrap(newGameType));
+    }
+
+    function test_setGameType_notOwner_reverts() public {
+        GameType newGameType = GameType.wrap(622);
+
+        _expectNotOwnerRevert(manager);
+        teeProverRegistry.setGameType(newGameType);
+
+        _expectNotOwnerRevert(unauthorized);
+        teeProverRegistry.setGameType(newGameType);
+    }
+
+    function test_setGameType_zeroImageHash_reverts() public {
+        GameType newGameType = GameType.wrap(622);
+        MockAggregateVerifierForRegistry verifier = new MockAggregateVerifierForRegistry(bytes32(0));
+        vm.mockCall(
+            address(teeProverRegistry.DISPUTE_GAME_FACTORY()),
+            abi.encodeCall(IDisputeGameFactory.gameImpls, (newGameType)),
+            abi.encode(address(verifier))
+        );
+
+        vm.prank(owner);
+        vm.expectRevert(TEEProverRegistry.InvalidGameType.selector);
+        teeProverRegistry.setGameType(newGameType);
+
+        assertEq(GameType.unwrap(teeProverRegistry.gameType()), GameType.unwrap(TEST_GAME_TYPE));
+    }
+
+    function test_setGameType_imageHashReadFails_reverts() public {
+        GameType newGameType = GameType.wrap(622);
+        vm.mockCall(
+            address(teeProverRegistry.DISPUTE_GAME_FACTORY()),
+            abi.encodeCall(IDisputeGameFactory.gameImpls, (newGameType)),
+            abi.encode(address(0))
+        );
+
+        vm.prank(owner);
+        vm.expectRevert(TEEProverRegistry.ImageHashReadFailed.selector);
+        teeProverRegistry.setGameType(newGameType);
+
+        assertEq(GameType.unwrap(teeProverRegistry.gameType()), GameType.unwrap(TEST_GAME_TYPE));
     }
 
     function testDeregisterSignerAsOwner() public {

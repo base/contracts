@@ -18,6 +18,7 @@ import { GameType } from "src/libraries/bridge/Types.sol";
 ///      enabling pre-registration before hardforks. PCR0 enforcement happens at proof-submission
 ///      time in TEEVerifier, which checks signerImageHash against the AggregateVerifier's
 ///      TEE_IMAGE_HASH.
+/// @custom:proxied true
 contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
     using CborDecode for bytes;
     using EnumerableSetLib for EnumerableSetLib.AddressSet;
@@ -107,12 +108,7 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
         if (address(factory) == address(0)) revert DisputeGameFactoryNotSet();
         NITRO_VALIDATOR = nitroValidator;
         DISPUTE_GAME_FACTORY = factory;
-        initialize({
-            initialOwner: address(0xdEaD),
-            initialManager: address(0xdEaD),
-            initialProposers: new address[](0),
-            gameType_: GameType.wrap(0)
-        });
+        _disableInitializers();
     }
 
     /// @notice Sets the proposer address.
@@ -127,14 +123,8 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
     /// @dev Validates that the new game type has an AggregateVerifier with a non-zero TEE_IMAGE_HASH.
     /// @param gameType_ The new game type ID.
     function setGameType(GameType gameType_) external onlyOwner {
-        // Validate the new game type points to a valid AggregateVerifier with a TEE_IMAGE_HASH
-        GameType oldGameType = gameType;
+        if (_getExpectedImageHash(gameType_) == bytes32(0)) revert InvalidGameType();
         gameType = gameType_;
-        bytes32 imageHash = _getExpectedImageHash();
-        if (imageHash == bytes32(0)) {
-            gameType = oldGameType;
-            revert InvalidGameType();
-        }
         emit GameTypeUpdated(gameType_);
     }
 
@@ -208,7 +198,7 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
     /// @param signer The address to check.
     /// @return True if the signer is registered with the current image hash, false otherwise.
     function isValidSigner(address signer) external view returns (bool) {
-        return isRegisteredSigner[signer] && signerImageHash[signer] == _getExpectedImageHash();
+        return isRegisteredSigner[signer] && signerImageHash[signer] == _getExpectedImageHash(gameType);
     }
 
     /// @notice Returns all currently registered signer addresses.
@@ -222,7 +212,7 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
     /// @notice Returns the expected TEE image hash from the current AggregateVerifier.
     /// @return The TEE_IMAGE_HASH from the AggregateVerifier registered in the factory.
     function getExpectedImageHash() external view returns (bytes32) {
-        return _getExpectedImageHash();
+        return _getExpectedImageHash(gameType);
     }
 
     /// @notice Initializes the contract with owner, manager, proposers, and game type.
@@ -252,14 +242,14 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
     }
 
     /// @notice Semantic version.
-    /// @custom:semver 0.6.1
+    /// @custom:semver 0.6.2
     function version() public pure virtual returns (string memory) {
-        return "0.6.1";
+        return "0.6.2";
     }
 
     /// @dev Reads TEE_IMAGE_HASH from the AggregateVerifier registered in the factory.
-    function _getExpectedImageHash() internal view returns (bytes32) {
-        address impl = address(DISPUTE_GAME_FACTORY.gameImpls(gameType));
+    function _getExpectedImageHash(GameType gameType_) internal view returns (bytes32) {
+        address impl = address(DISPUTE_GAME_FACTORY.gameImpls(gameType_));
         // AggregateVerifier.TEE_IMAGE_HASH() selector
         (bool success, bytes memory data) = impl.staticcall(abi.encodeWithSignature("TEE_IMAGE_HASH()"));
         if (!success || data.length != 32) revert ImageHashReadFailed();
