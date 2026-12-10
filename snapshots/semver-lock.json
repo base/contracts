@@ -44,8 +44,8 @@
     "sourceCodeHash": "0x463d71d1cd9a4e912a936d2e329959c89a2f37e76b8cf9e759a2457f12909c1b"
   },
   "src/L1/proofs/tee/TEEVerifier.sol:TEEVerifier": {
-    "initCodeHash": "0x655576cc21cc5c603d55fb4dd2a2f0ef57b11deeaabd3e539b0a70a5f7e2c9af",
-    "sourceCodeHash": "0x6c1d839e48cc8497af7b0d74a9566e76000599b14d7db7b3163a69e774a91bb3"
+    "initCodeHash": "0x755953ad9f7f523b401a8c2abe6c07039592aa8ebdcbf72730905d03a4f4af89",
+    "sourceCodeHash": "0x0b68826e60cc4ed988be86c700665477ee75d68c47bb8e0f20f608dd55f8e482"
   },
   "src/L1/proofs/zk/ZKVerifier.sol:ZKVerifier": {
     "initCodeHash": "0xcdc5bd5fa8ffad76358b8f34a53b8c0cb36540176c31f82d52546373d0bd5245",
