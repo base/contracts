@@ -48,8 +48,8 @@
     "sourceCodeHash": "0x6c1d839e48cc8497af7b0d74a9566e76000599b14d7db7b3163a69e774a91bb3"
   },
   "src/L1/proofs/zk/ZKVerifier.sol:ZKVerifier": {
-    "initCodeHash": "0xcdc5bd5fa8ffad76358b8f34a53b8c0cb36540176c31f82d52546373d0bd5245",
-    "sourceCodeHash": "0xf90e23a22c2e31d6bb11f9a8a9f7cb1c4eb0f20600d2d9aebf87023d1779972c"
+    "initCodeHash": "0x54c0b734ce168c4478fe8adcd051428491c861da8399deda09c3e0fa3bba3ebf",
+    "sourceCodeHash": "0x2165b0213df4b62702cf32ae0897b9e55a722bedc3289b5345387a71ec34066f"
   },
   "src/L2/BaseFeeVault.sol:BaseFeeVault": {
     "initCodeHash": "0x812f8ec3945f0b2e2a9615cd7c5cdd60dbe8927f41e606cb2bd488c5e6dec02a",
