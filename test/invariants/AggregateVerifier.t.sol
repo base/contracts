@@ -6,6 +6,7 @@ import { Vm } from "lib/forge-std/src/Vm.sol";
 import { AggregateVerifier } from "src/L1/proofs/AggregateVerifier.sol";
 import { Verifier } from "src/L1/proofs/Verifier.sol";
 import {
+    BondTransferFailed,
     ClaimAlreadyResolved,
     GameNotFinalized,
     GameNotInProgress,
@@ -13,6 +14,7 @@ import {
     GamePaused,
     NoCreditToClaim
 } from "src/libraries/bridge/Errors.sol";
+import { ReentrancyGuard } from "lib/solady/src/utils/ReentrancyGuard.sol";
 import { Claim } from "src/libraries/bridge/LibUDT.sol";
 import { GameStatus, GameType, GameTypes, Proposal } from "src/libraries/bridge/Types.sol";
 
@@ -26,11 +28,50 @@ import { ISystemConfig } from "interfaces/L1/ISystemConfig.sol";
 import { MockVerifier } from "test/mocks/MockVerifier.sol";
 import { CommonTest } from "test/setup/CommonTest.sol";
 
+/// @notice Bond recipient mock that can reject ETH transfers or attempt reentrant `claimCredit()` on payout.
+contract BondRecipientMock {
+    bool public rejectEth;
+    bool public reenterOnReceive;
+    bool public reentrancySucceeded;
+    bool public unexpectedReentrancyRevert;
+    AggregateVerifier private _activeGame;
+
+    function setRejectEth(bool _reject) external {
+        rejectEth = _reject;
+    }
+
+    function armReentry(AggregateVerifier _game) external {
+        _activeGame = _game;
+        reenterOnReceive = true;
+    }
+
+    function disarmReentry() external {
+        reenterOnReceive = false;
+        _activeGame = AggregateVerifier(address(0));
+    }
+
+    receive() external payable {
+        if (rejectEth) revert("BondRecipientMock: rejected");
+        if (reenterOnReceive) {
+            reenterOnReceive = false;
+            try _activeGame.claimCredit() {
+                reentrancySucceeded = true;
+            } catch (bytes memory reason) {
+                if (reason.length < 4 || bytes4(reason) != ReentrancyGuard.Reentrancy.selector) {
+                    unexpectedReentrancyRevert = true;
+                }
+            }
+        }
+    }
+}
+
 /// @title AggregateVerifier_Invariant_Harness
 /// @notice Stateful handler driving `AggregateVerifier` game lifecycles (creation, proofs, challenges,
-///         shared-verifier nullification, Guardian invalidation/pause, resolution, bond claims, and anchor updates).
+///         shared-verifier nullification, Guardian invalidation/pause/respected-type toggles, resolution,
+///         reentrant/rejecting bond claims across variable bond amounts, and anchor updates).
 /// @dev Designed for `fail-on-revert = true`: every transition check reverts immediately via `require`.
-///      Fast-block cadence cutover, schedule pinning, and EIP-2935 L1-origin lookup are covered by unit tests.
+///      Proof-journal binding (`MockVerifier` ignores payloads/journals), fast-block cadence cutover,
+///      schedule pinning, and EIP-2935 L1-origin lookup are covered by unit tests.
 contract AggregateVerifier_Invariant_Harness {
     struct HarnessConfig {
         Vm cheatcodes;
@@ -43,15 +84,19 @@ contract AggregateVerifier_Invariant_Harness {
         MockVerifier zkVerifier;
         AggregateVerifier impl;
         uint256 initBond;
-        address creator;
+        BondRecipientMock creator;
         address teeProver;
-        address zkProver;
+        BondRecipientMock zkProver;
     }
 
     struct GameModel {
         address parent;
+        uint256 startingBlock;
+        bytes32 startingRoot;
         uint256 l2BlockNumber;
         bytes32 rootClaim;
+        uint256 bondAmount;
+        bool respected;
         uint256 createdAt;
         uint256 deadline;
         address teeProver;
@@ -75,13 +120,17 @@ contract AggregateVerifier_Invariant_Harness {
 
     uint256 private constant MAX_GAMES = 12;
     uint256 private constant MAX_BLACKLISTED = 2;
+    uint256 private constant MAX_UNRESPECTED_TOGGLES = 2;
     uint256 private constant PROOFLESS_CLAIM_DELAY = 14 days;
+    GameType private constant UNRESPECTED_GAME_TYPE = GameType.wrap(type(uint32).max);
 
     address public immutable CREATOR;
     address public immutable TEE_PROVER;
     address public immutable ZK_PROVER;
-    uint256 public immutable INIT_BOND;
     uint256 public immutable INITIAL_DELAYED_WETH_BALANCE;
+
+    BondRecipientMock private immutable _creatorMock;
+    BondRecipientMock private immutable _zkProverMock;
 
     Vm private immutable _vm;
     IAnchorStateRegistry private immutable _registry;
@@ -111,12 +160,15 @@ contract AggregateVerifier_Invariant_Harness {
     bool public teeNullified;
     bool public zkNullified;
     uint64 public retirementTimestamp;
+    GameType public expectedRespectedGameType;
+    uint256 public currentInitBond;
     IDisputeGame public expectedAnchor;
     uint256 public expectedAnchorBlock;
     uint256 public totalFundedBonds;
     uint256 public totalClaimedBonds;
     uint256 private _pauseTimestamp;
     uint256 private _blacklistedCount;
+    uint256 private _unrespectedToggles;
     bool private _retiredOnce;
 
     constructor(HarnessConfig memory _cfg) {
@@ -128,10 +180,13 @@ contract AggregateVerifier_Invariant_Harness {
         _gameType = _cfg.gameType;
         _teeVerifier = _cfg.teeVerifier;
         _zkVerifier = _cfg.zkVerifier;
-        INIT_BOND = _cfg.initBond;
-        CREATOR = _cfg.creator;
+        currentInitBond = _cfg.initBond;
+        expectedRespectedGameType = _cfg.gameType;
+        _creatorMock = _cfg.creator;
+        _zkProverMock = _cfg.zkProver;
+        CREATOR = address(_cfg.creator);
         TEE_PROVER = _cfg.teeProver;
-        ZK_PROVER = _cfg.zkProver;
+        ZK_PROVER = address(_cfg.zkProver);
 
         _finalityDelay = _cfg.registry.disputeGameFinalityDelaySeconds();
         _wethDelay = _cfg.weth.delay();
@@ -178,26 +233,41 @@ contract AggregateVerifier_Invariant_Harness {
             expectedStartRoot = candidateModel.rootClaim;
         }
 
+        uint256 bond = currentInitBond;
+        if (games.length >= 2) {
+            uint256 nextBond = _bondForSeed(_seed);
+            if (nextBond != bond) {
+                _vm.prank(_factory.owner());
+                _factory.setInitBond(_gameType, nextBond);
+                currentInitBond = nextBond;
+                bond = nextBond;
+            }
+        }
+
         uint256 l2BlockNumber = start + _slowBlockInterval;
         Claim rootClaim = Claim.wrap(keccak256(abi.encode("game", games.length)));
         bytes memory extraData = _extraData(rootClaim, l2BlockNumber, parent);
         bytes memory proof = _initProof(_zk);
 
         _warpToL2Timestamp(l2BlockNumber);
-        _vm.deal(CREATOR, CREATOR.balance + INIT_BOND);
+        _vm.deal(CREATOR, CREATOR.balance + bond);
         _vm.prank(CREATOR);
         AggregateVerifier game = AggregateVerifier(
-            address(_factory.createWithInitData{ value: INIT_BOND }(_gameType, rootClaim, extraData, proof))
+            address(_factory.createWithInitData{ value: bond }(_gameType, rootClaim, extraData, proof))
         );
 
         uint256 createdAt = _vm.getBlockTimestamp();
         games.push(game);
-        totalFundedBonds += INIT_BOND;
+        totalFundedBonds += bond;
 
         GameModel storage model = _models[game];
         model.parent = parent;
+        model.startingBlock = start;
+        model.startingRoot = expectedStartRoot;
         model.l2BlockNumber = l2BlockNumber;
         model.rootClaim = rootClaim.raw();
+        model.bondAmount = bond;
+        model.respected = GameType.unwrap(expectedRespectedGameType) == GameType.unwrap(_gameType);
         model.createdAt = createdAt;
         model.deadline = createdAt + _slowFinalizationDelay;
         model.recipient = CREATOR;
@@ -209,7 +279,8 @@ contract AggregateVerifier_Invariant_Harness {
     }
 
     function prove(uint256 _seed, bool _zk) external {
-        bool probedGuard;
+        bool probedGameOver;
+        bool probedAlreadyProven;
         for (uint256 i; i < games.length; i++) {
             AggregateVerifier game = _pick(_seed, i);
             GameModel storage model = _models[game];
@@ -218,17 +289,20 @@ contract AggregateVerifier_Invariant_Harness {
             address prover = _zk ? ZK_PROVER : TEE_PROVER;
             bytes memory proofBytes = _proof(_zk);
             if (block.timestamp >= model.deadline) {
-                _vm.expectRevert(AggregateVerifier.GameOver.selector);
-                _vm.prank(prover);
-                game.verifyProposalProof(proofBytes);
-                return;
+                if (!probedGameOver) {
+                    _vm.expectRevert(AggregateVerifier.GameOver.selector);
+                    _vm.prank(prover);
+                    game.verifyProposalProof(proofBytes);
+                    probedGameOver = true;
+                }
+                continue;
             }
             if ((_zk ? model.zkProver : model.teeProver) != address(0)) {
-                if (!probedGuard) {
+                if (!probedAlreadyProven) {
                     _vm.expectRevert(abi.encodeWithSelector(AggregateVerifier.AlreadyProven.selector, _proofType(_zk)));
                     _vm.prank(prover);
                     game.verifyProposalProof(proofBytes);
-                    probedGuard = true;
+                    probedAlreadyProven = true;
                 }
                 continue;
             }
@@ -305,7 +379,7 @@ contract AggregateVerifier_Invariant_Harness {
             bytes32 root = game.intermediateOutputRoot(index);
             bytes32 claimRoot = counter == 0 ? root ^ bytes32(uint256(1)) : root;
 
-            if (!_isProper(model)) {
+            if (!model.respected || !_isProper(model)) {
                 _vm.expectRevert(Verifier.NotProperGame.selector);
                 game.nullify(_proof(_zk), index, claimRoot);
                 continue;
@@ -330,9 +404,9 @@ contract AggregateVerifier_Invariant_Harness {
     function guardianAction(uint256 _seed, uint8 _kind) external {
         if (games.length < 3) return;
         address guardian = _systemConfig.guardian();
-        uint8 op = _kind % 5;
+        uint8 op = _kind % 6;
 
-        if (op == 0 || (op == 3 && _pauseTimestamp != 0)) {
+        if (op == 0 || (op == 1 && _pauseTimestamp != 0)) {
             _vm.prank(guardian);
             if (_pauseTimestamp == 0) {
                 _systemConfig.pause();
@@ -344,7 +418,7 @@ contract AggregateVerifier_Invariant_Harness {
             return;
         }
 
-        if (op == 1 && games.length >= 4 && _blacklistedCount < MAX_BLACKLISTED) {
+        if (op == 2 && games.length >= 4 && _blacklistedCount < MAX_BLACKLISTED) {
             for (uint256 i; i < games.length; i++) {
                 AggregateVerifier game = _pick(_seed, i);
                 GameModel storage model = _models[game];
@@ -358,17 +432,40 @@ contract AggregateVerifier_Invariant_Harness {
             return;
         }
 
-        if (op == 2 && games.length >= 6 && !_retiredOnce) {
+        if (op == 3 && games.length >= 8 && !_retiredOnce) {
             _vm.prank(guardian);
             _registry.updateRetirementTimestamp();
             retirementTimestamp = uint64(block.timestamp);
             _retiredOnce = true;
+            return;
+        }
+
+        bool currentlyRespected = GameType.unwrap(expectedRespectedGameType) == GameType.unwrap(_gameType);
+        if (op == 4 && currentlyRespected && games.length >= 3 && _unrespectedToggles < MAX_UNRESPECTED_TOGGLES) {
+            _vm.prank(guardian);
+            _registry.setRespectedGameType(UNRESPECTED_GAME_TYPE);
+            expectedRespectedGameType = UNRESPECTED_GAME_TYPE;
+            _unrespectedToggles++;
+            return;
+        }
+
+        if ((op == 4 || op == 5) && !currentlyRespected) {
+            _vm.prank(guardian);
+            _registry.setRespectedGameType(_gameType);
+            expectedRespectedGameType = _gameType;
         }
     }
 
     function advanceTime(uint256 _delta) external {
-        // Alternate short hops (inside 1d/3.5d delay windows) and longer hops (clearing 5d/14d windows).
-        uint256 step = (_delta & 1) == 0 ? 1 + (_delta >> 1) % 2 days : 3 days + (_delta >> 1) % 8 days;
+        // Alternate short/medium hops (1d/3.5d/5d/14d windows), with occasional hops past pause expiry.
+        uint256 step;
+        if ((_delta & 15) == 15 && _pauseTimestamp != 0) {
+            step = _pauseExpiry + 1;
+        } else if ((_delta & 1) == 0) {
+            step = 1 + (_delta >> 1) % 2 days;
+        } else {
+            step = 3 days + (_delta >> 1) % 8 days;
+        }
         _vm.warp(block.timestamp + step);
     }
 
@@ -473,10 +570,22 @@ contract AggregateVerifier_Invariant_Harness {
                     continue;
                 }
 
+                BondRecipientMock recipient = _recipientMock(model.recipient);
+                if ((_seed & 3) == 0) {
+                    recipient.setRejectEth(true);
+                    _vm.expectRevert(BondTransferFailed.selector);
+                    game.claimCredit();
+                    recipient.setRejectEth(false);
+                    require(!game.bondClaimed(), "claimCredit: failed transfer marked claimed");
+                    require(_weth.balanceOf(address(game)) == model.bondAmount, "claimCredit: failed transfer drained");
+                }
+
+                recipient.armReentry(game);
                 _claim(game);
+                recipient.disarmReentry();
                 require(game.bondClaimed(), "claimCredit: matured claim did not mark claimed");
                 model.claimed = true;
-                totalClaimedBonds += INIT_BOND;
+                totalClaimedBonds += model.bondAmount;
 
                 _vm.expectRevert(NoCreditToClaim.selector);
                 game.claimCredit();
@@ -487,7 +596,7 @@ contract AggregateVerifier_Invariant_Harness {
             require(game.bondUnlocked(), "claimCredit: first claim did not unlock bond");
             require(!game.bondClaimed(), "claimCredit: first claim paid bond immediately");
             (uint256 amount, uint256 unlockedAt_) = _weth.withdrawals(address(game), model.recipient);
-            require(amount == INIT_BOND, "claimCredit: unexpected withdrawal amount");
+            require(amount == model.bondAmount, "claimCredit: unexpected withdrawal amount");
             require(unlockedAt_ == block.timestamp, "claimCredit: unexpected unlock timestamp");
             model.unlockedAt = unlockedAt_;
             return;
@@ -515,7 +624,7 @@ contract AggregateVerifier_Invariant_Harness {
             require(_registry.isGameFinalized(candidate), "closeGame: modeled finalized game not finalized");
 
             if (
-                _isProper(model) && model.status == GameStatus.DEFENDER_WINS
+                model.respected && _isProper(model) && model.status == GameStatus.DEFENDER_WINS
                     && model.l2BlockNumber > expectedAnchorBlock
             ) {
                 expectedAnchor = candidate;
@@ -550,10 +659,11 @@ contract AggregateVerifier_Invariant_Harness {
         bytes memory extraData = _extraData(rootClaim, l2BlockNumber, address(_parent));
         bytes memory proof = _initProof(_zk);
 
-        _vm.deal(CREATOR, CREATOR.balance + INIT_BOND);
+        uint256 bond = currentInitBond;
+        if (CREATOR.balance < bond) _vm.deal(CREATOR, bond);
         _vm.expectRevert(AggregateVerifier.InvalidParentGame.selector);
         _vm.prank(CREATOR);
-        _factory.createWithInitData{ value: INIT_BOND }(_gameType, rootClaim, extraData, proof);
+        _factory.createWithInitData{ value: bond }(_gameType, rootClaim, extraData, proof);
     }
 
     function _claim(AggregateVerifier _game) private {
@@ -595,7 +705,11 @@ contract AggregateVerifier_Invariant_Harness {
     }
 
     function _isValidGame(GameModel storage _model) private view returns (bool) {
-        return _isProper(_model) && _model.status != GameStatus.CHALLENGER_WINS;
+        return _model.respected && _isProper(_model) && _model.status != GameStatus.CHALLENGER_WINS;
+    }
+
+    function _recipientMock(address _recipient) private view returns (BondRecipientMock) {
+        return _recipient == CREATOR ? _creatorMock : _zkProverMock;
     }
 
     function _parentStatus(GameModel storage _model) private view returns (GameStatus) {
@@ -631,6 +745,13 @@ contract AggregateVerifier_Invariant_Harness {
     function _proofType(bool _zk) private pure returns (AggregateVerifier.ProofType) {
         return _zk ? AggregateVerifier.ProofType.ZK : AggregateVerifier.ProofType.TEE;
     }
+
+    function _bondForSeed(uint256 _seed) private pure returns (uint256) {
+        uint256 bucket = (_seed >> 8) % 3;
+        if (bucket == 0) return 0.5 ether;
+        if (bucket == 1) return 1 ether;
+        return 2 ether;
+    }
 }
 
 /// @title AggregateVerifier_Invariant_Test
@@ -641,6 +762,8 @@ contract AggregateVerifier_Invariant_Test is CommonTest {
     AggregateVerifier_Invariant_Harness private _handler;
     MockVerifier private _teeVerifier;
     MockVerifier private _zkVerifier;
+    BondRecipientMock private _creatorMock;
+    BondRecipientMock private _zkProverMock;
 
     function setUp() public override {
         skipIfForkTest("AggregateVerifier invariant requires a local deployment");
@@ -682,6 +805,8 @@ contract AggregateVerifier_Invariant_Test is CommonTest {
         // Start strictly past retirementTimestamp so initial seeded games are not retired at creation.
         vm.warp(anchorStateRegistry.retirementTimestamp() + 1);
 
+        _creatorMock = new BondRecipientMock();
+        _zkProverMock = new BondRecipientMock();
         _handler = new AggregateVerifier_Invariant_Harness(
             AggregateVerifier_Invariant_Harness.HarnessConfig({
                 cheatcodes: vm,
@@ -694,9 +819,9 @@ contract AggregateVerifier_Invariant_Test is CommonTest {
                 zkVerifier: _zkVerifier,
                 impl: impl,
                 initBond: INIT_BOND,
-                creator: makeAddr("creator"),
+                creator: _creatorMock,
                 teeProver: makeAddr("tee-prover"),
-                zkProver: makeAddr("zk-prover")
+                zkProver: _zkProverMock
             })
         );
 
@@ -758,6 +883,9 @@ contract AggregateVerifier_Invariant_Test is CommonTest {
             assertEq(uint8(status), uint8(model.status), "status disagrees with model");
             assertEq(game.resolvedAt().raw(), model.resolvedAt, "resolution timestamp disagrees with model");
             assertEq(game.createdAt().raw(), model.createdAt, "creation timestamp disagrees with model");
+            assertEq(game.startingBlockNumber(), model.startingBlock, "starting block disagrees with model");
+            assertEq(game.startingRootHash().raw(), model.startingRoot, "starting root disagrees with model");
+            assertEq(game.wasRespectedGameTypeWhenCreated(), model.respected, "respected flag disagrees with model");
 
             if (status == GameStatus.DEFENDER_WINS) {
                 assertEq(game.counteredByIntermediateRootIndexPlusOne(), 0, "defender won an active challenge");
@@ -772,20 +900,28 @@ contract AggregateVerifier_Invariant_Test is CommonTest {
     }
 
     function _assertBondsAndSolvency() private view {
-        uint256 bond = _handler.INIT_BOND();
+        assertFalse(_creatorMock.reentrancySucceeded(), "creator reentrant claimCredit succeeded");
+        assertFalse(_creatorMock.unexpectedReentrancyRevert(), "creator reentrancy reverted with wrong selector");
+        assertFalse(_zkProverMock.reentrancySucceeded(), "challenger reentrant claimCredit succeeded");
+        assertFalse(_zkProverMock.unexpectedReentrancyRevert(), "challenger reentrancy reverted with wrong selector");
+
         for (uint256 i; i < _handler.gameCount(); i++) {
             AggregateVerifier game = _handler.games(i);
             AggregateVerifier_Invariant_Harness.GameModel memory model = _handler.modelFor(game);
             AggregateVerifier_Invariant_Harness.PayoutModel memory payout = _handler.payoutsFor(game);
-            assertEq(game.bondAmount(), bond, "incorrect bond amount");
+            assertEq(game.bondAmount(), model.bondAmount, "incorrect bond amount");
             assertEq(game.bondRecipient(), model.recipient, "incorrect bond recipient");
             assertFalse(game.bondClaimed() && !game.bondUnlocked(), "claim must follow unlock");
             assertEq(game.bondUnlocked(), model.unlockedAt != 0, "incorrect bond unlock flag");
             assertEq(game.bondClaimed(), model.claimed, "incorrect bond claimed flag");
             assertEq(payout.payouts, model.claimed ? 1 : 0, "bond must pay exactly once when claimed");
-            assertEq(delayedWeth.balanceOf(address(game)), model.claimed ? 0 : bond, "incorrect game WETH balance");
+            assertEq(
+                delayedWeth.balanceOf(address(game)),
+                model.claimed ? 0 : model.bondAmount,
+                "incorrect game WETH balance"
+            );
 
-            uint256 paid = model.claimed ? bond : 0;
+            uint256 paid = model.claimed ? model.bondAmount : 0;
             bool creatorRecipient = model.recipient == game.gameCreator();
             assertEq(payout.creatorPaid, creatorRecipient ? paid : 0, "incorrect creator payout");
             assertEq(payout.zkPaid, creatorRecipient ? 0 : paid, "incorrect challenger payout");
@@ -802,15 +938,21 @@ contract AggregateVerifier_Invariant_Test is CommonTest {
     function _assertAnchorAndRegistry() private view {
         assertEq(anchorStateRegistry.paused(), _handler.expectedPaused(), "pause state disagrees with model");
         assertEq(
+            GameType.unwrap(anchorStateRegistry.respectedGameType()),
+            GameType.unwrap(_handler.expectedRespectedGameType()),
+            "respected game type disagrees with model"
+        );
+        assertEq(
             anchorStateRegistry.retirementTimestamp(),
             _handler.retirementTimestamp(),
             "retirement timestamp disagrees with model"
         );
-        assertEq(
-            address(anchorStateRegistry.anchorGame()),
-            address(_handler.expectedAnchor()),
-            "anchor changed outside an eligible close"
-        );
+        IDisputeGame anchorGame = anchorStateRegistry.anchorGame();
+        assertEq(address(anchorGame), address(_handler.expectedAnchor()), "anchor changed outside an eligible close");
+        if (address(anchorGame) != address(0)) {
+            assertEq(uint8(anchorGame.status()), uint8(GameStatus.DEFENDER_WINS), "anchor game not DEFENDER_WINS");
+            assertTrue(anchorGame.wasRespectedGameTypeWhenCreated(), "anchor game was not respected at creation");
+        }
         (, uint256 anchorBlock) = anchorStateRegistry.getAnchorRoot();
         assertEq(anchorBlock, _handler.expectedAnchorBlock(), "anchor L2 block disagrees with model");
     }
