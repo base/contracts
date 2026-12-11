@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -230,4 +232,139 @@ func TestNormalizeInternalType(t *testing.T) {
 			require.Equal(t, tt.want, normalizeInternalType(tt.internalType))
 		})
 	}
+}
+
+func writeTestArtifact(t *testing.T, path string, artifact Artifact) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
+	data, err := json.Marshal(artifact)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, data, 0644))
+}
+
+func makeArtifact(absPath, kind, name string, pragma []string, abiJSON string) Artifact {
+	nodes := []ASTNode{}
+	if len(pragma) > 0 {
+		nodes = append(nodes, ASTNode{NodeType: "PragmaDirective", Literals: pragma})
+	}
+	nodes = append(nodes, ASTNode{
+		NodeType:           "ContractDefinition",
+		ContractDefinition: ContractDefinition{ContractKind: kind, Name: name},
+	})
+	return Artifact{
+		AST: ArtifactAST{AbsolutePath: absPath, Nodes: nodes},
+		ABI: json.RawMessage(abiJSON),
+	}
+}
+
+func TestProcessFile(t *testing.T) {
+	validPragma := []string{"solidity", "^", "0.8.0"}
+	pinnedPragma := []string{"solidity", "0.8.15"}
+	abiA := `[{"type":"function","name":"foo","inputs":[],"outputs":[]}]`
+	abiB := `[{"type":"function","name":"bar","inputs":[],"outputs":[]}]`
+
+	setup := func(t *testing.T) string {
+		t.Helper()
+		prevArtifacts := artifactsDir
+		artifactsDir = filepath.Join(t.TempDir(), "forge-artifacts")
+		t.Cleanup(func() {
+			artifactsDir = prevArtifacts
+		})
+		return artifactsDir
+	}
+
+	t.Run("ignores artifacts outside interfaces/", func(t *testing.T) {
+		dir := setup(t)
+		cases := []struct {
+			relPath  string
+			artifact Artifact
+		}{
+			{"Vm.sol/Vm.json", makeArtifact("lib/forge-std/src/Vm.sol", "interface", "Vm", pinnedPragma, abiA)},
+			{"IHelper.sol/IHelper.json", makeArtifact("scripts/IHelper.sol", "interface", "IHelper", pinnedPragma, abiA)},
+			{"BalanceTracker.sol/BalanceTracker.json", makeArtifact("src/L1/BalanceTracker.sol", "contract", "BalanceTracker", pinnedPragma, abiA)},
+		}
+		for _, tc := range cases {
+			p := filepath.Join(dir, tc.relPath)
+			writeTestArtifact(t, p, tc.artifact)
+			_, errs := processFile(p)
+			require.Empty(t, errs, tc.relPath)
+		}
+	})
+
+	t.Run("rejects interface missing I prefix", func(t *testing.T) {
+		dir := setup(t)
+		p := filepath.Join(dir, "BadName.sol", "BadName.json")
+		writeTestArtifact(t, p, makeArtifact("interfaces/L1/BadName.sol", "interface", "BadName", validPragma, abiA))
+
+		_, errs := processFile(p)
+		require.Len(t, errs, 1)
+		require.ErrorContains(t, errs[0], "does not start with 'I'")
+	})
+
+	t.Run("rejects interface with wrong pragma", func(t *testing.T) {
+		dir := setup(t)
+		p := filepath.Join(dir, "IBadPragma.sol", "IBadPragma.json")
+		writeTestArtifact(t, p, makeArtifact("interfaces/L1/IBadPragma.sol", "interface", "IBadPragma", pinnedPragma, abiA))
+
+		_, errs := processFile(p)
+		require.Len(t, errs, 1)
+		require.ErrorContains(t, errs[0], "compiler version")
+	})
+
+	t.Run("enforces pragma check on ABI-excluded interface", func(t *testing.T) {
+		dir := setup(t)
+		p := filepath.Join(dir, "IOptimismMintableERC20.sol", "IOptimismMintableERC20.json")
+		writeTestArtifact(t, p, makeArtifact("interfaces/universal/IOptimismMintableERC20.sol", "interface", "IOptimismMintableERC20", pinnedPragma, abiA))
+
+		_, errs := processFile(p)
+		require.Len(t, errs, 1)
+		require.ErrorContains(t, errs[0], "compiler version")
+	})
+
+	t.Run("skips ABI comparison for excluded interface with valid name and pragma", func(t *testing.T) {
+		dir := setup(t)
+		ifacePath := filepath.Join(dir, "IOptimismMintableERC20.sol", "IOptimismMintableERC20.json")
+		writeTestArtifact(t, ifacePath, makeArtifact("interfaces/universal/IOptimismMintableERC20.sol", "interface", "IOptimismMintableERC20", validPragma, abiA))
+		writeTestArtifact(t, filepath.Join(dir, "OptimismMintableERC20.sol", "OptimismMintableERC20.json"), makeArtifact("src/universal/OptimismMintableERC20.sol", "contract", "OptimismMintableERC20", pinnedPragma, abiB))
+
+		_, errs := processFile(ifacePath)
+		require.Empty(t, errs)
+	})
+
+	t.Run("passes when interface matches src contract ABI", func(t *testing.T) {
+		dir := setup(t)
+		ifacePath := filepath.Join(dir, "IFoo.sol", "IFoo.json")
+		writeTestArtifact(t, ifacePath, makeArtifact("interfaces/L1/IFoo.sol", "interface", "IFoo", validPragma, abiA))
+		writeTestArtifact(t, filepath.Join(dir, "Foo.sol", "Foo.json"), makeArtifact("src/L1/Foo.sol", "contract", "Foo", pinnedPragma, abiA))
+
+		_, errs := processFile(ifacePath)
+		require.Empty(t, errs)
+	})
+
+	t.Run("detects ABI mismatch against versioned src contract artifact", func(t *testing.T) {
+		dir := setup(t)
+		ifacePath := filepath.Join(dir, "IProxyAdminOwnedBase.sol", "IProxyAdminOwnedBase.json")
+		writeTestArtifact(t, ifacePath, makeArtifact("interfaces/L1/IProxyAdminOwnedBase.sol", "interface", "IProxyAdminOwnedBase", validPragma, abiA))
+		writeTestArtifact(t, filepath.Join(dir, "ProxyAdminOwnedBase.sol", "ProxyAdminOwnedBase.0.8.15.json"), makeArtifact("src/universal/ProxyAdminOwnedBase.sol", "contract", "ProxyAdminOwnedBase", pinnedPragma, abiB))
+
+		_, errs := processFile(ifacePath)
+		require.Len(t, errs, 1)
+		require.ErrorContains(t, errs[0], "ABI differs from contract")
+	})
+
+	t.Run("ignores corresponding contracts in src/vendor/ or lib/", func(t *testing.T) {
+		dir := setup(t)
+		initIface := filepath.Join(dir, "IInitializable.sol", "IInitializable.json")
+		writeTestArtifact(t, initIface, makeArtifact("interfaces/L1/proofs/IInitializable.sol", "interface", "IInitializable", validPragma, abiA))
+		writeTestArtifact(t, filepath.Join(dir, "Initializable.sol", "Initializable.json"), makeArtifact("src/vendor/Initializable.sol", "contract", "Initializable", pinnedPragma, abiB))
+
+		ownableIface := filepath.Join(dir, "IOwnable.sol", "IOwnable.json")
+		writeTestArtifact(t, ownableIface, makeArtifact("interfaces/universal/IOwnable.sol", "interface", "IOwnable", validPragma, abiA))
+		writeTestArtifact(t, filepath.Join(dir, "Ownable.sol", "Ownable.json"), makeArtifact("lib/openzeppelin-contracts/contracts/access/Ownable.sol", "contract", "Ownable", pinnedPragma, abiB))
+
+		_, errs := processFile(initIface)
+		require.Empty(t, errs)
+		_, errs = processFile(ownableIface)
+		require.Empty(t, errs)
+	})
 }

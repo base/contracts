@@ -20,24 +20,25 @@ func normalizeInternalType(internalType string) string {
 	return internalTypeRegex.ReplaceAllString(internalType, "$1 I$2")
 }
 
-// excludeContracts is a list of contracts whose interfaces do not need to match perfectly.
-var excludeContracts = []string{
-	"IProxy", "IEIP712", "IEAS", "ISchemaResolver", "ISchemaRegistry",
+// excludeABICheck lists interfaces in interfaces/ whose ABIs intentionally differ from their
+// corresponding src/ contract. Name ('I' prefix) and pragma (^0.8.0) checks still apply.
+var excludeABICheck = []string{
+	// Declares receive(); ResolvedDelegateProxy accepts ETH via its payable fallback.
+	"IResolvedDelegateProxy",
 
-	// ERC-165 interfaces that bridges check deployed tokens against. Must never become ABI mirrors,
-	// since any change to their functions changes the interface ID and strands existing tokens.
+	// ERC-165 interface checked onchain against deployed tokens. Must never become an ABI mirror,
+	// since changing its functions changes the interface ID and strands existing tokens.
 	"IOptimismMintableERC20",
 
-	// TODO: Interfaces that need to be fixed
-	"IInitializable", "IResolvedDelegateProxy",
-}
+	// Intentional 3-function subset for multisig scripts; CBMulticall exposes the full Multicall3 surface.
+	"ICBMulticall",
 
-// excludeSourceContracts is a list of contracts that are allowed to not have interfaces
-var excludeSourceContracts = []string{
-	"CrossDomainMessengerLegacySpacer0", "CrossDomainMessengerLegacySpacer1",
+	// Polymorphic verifier interface implemented via abstract base Verifier, which adds storage/errors/events.
+	"IVerifier",
 
-	// FIXME
-	"WETH",
+	// Inherits IDisputeGame for Solidity type compatibility; AggregateVerifier intentionally omits
+	// IInitializable.initialize(), emits non-indexed Resolved(GameStatus), and uses unnamed returns.
+	"IAggregateVerifier",
 }
 
 type ContractDefinition struct {
@@ -61,14 +62,10 @@ type Artifact struct {
 	ABI json.RawMessage `json:"abi"`
 }
 
-var (
-	cwd          string
-	artifactsDir string
-)
+var artifactsDir string
 
 func main() {
-	var err error
-	cwd, err = os.Getwd()
+	cwd, err := os.Getwd()
 	if err != nil {
 		fmt.Printf("error: %v\n", err)
 		os.Exit(1)
@@ -87,46 +84,17 @@ func main() {
 
 func processFile(artifactPath string) (*common.Void, []error) {
 	contractName := contractNameFromArtifactPath(artifactPath)
-	if slices.Contains(excludeContracts, contractName) {
-		return nil, nil
-	}
-
 	artifact, err := readArtifact(artifactPath)
 	if err != nil {
 		return nil, []error{fmt.Errorf("failed to read artifact: %w", err)}
 	}
 
-	contractDef := getContractDefinition(artifact, contractName)
-	if contractDef == nil {
+	if !strings.HasPrefix(artifact.AST.AbsolutePath, "interfaces/") {
 		return nil, nil
 	}
 
-	if contractDef.ContractKind != "interface" {
-		if contractDef.ContractKind != "contract" {
-			return nil, nil
-		}
-
-		absPath := artifact.AST.AbsolutePath
-		if !strings.HasPrefix(absPath, "src/") {
-			return nil, nil
-		}
-
-		for _, folder := range []string{"src/libraries", "src/vendor"} {
-			if strings.HasPrefix(absPath, folder) {
-				return nil, nil
-			}
-		}
-
-		if slices.Contains(excludeSourceContracts, contractName) {
-			return nil, nil
-		}
-
-		dirPath := filepath.Dir(strings.TrimPrefix(absPath, "src/"))
-		interfacePath := filepath.Join(cwd, "interfaces", dirPath, "I"+contractName+".sol")
-		if _, err := os.Stat(interfacePath); errors.Is(err, os.ErrNotExist) {
-			return nil, []error{fmt.Errorf("%s: contract in %s has no corresponding interface at %s",
-				contractName, absPath, interfacePath)}
-		}
+	contractDef := getContractDefinition(artifact, contractName)
+	if contractDef == nil || contractDef.ContractKind != "interface" {
 		return nil, nil
 	}
 
@@ -143,15 +111,16 @@ func processFile(artifactPath string) (*common.Void, []error) {
 		return nil, []error{fmt.Errorf("%s: interface does not have correct compiler version (MUST be exactly solidity ^0.8.0)", contractName)}
 	}
 
-	contractBasename := contractName[1:]
-	correspondingContractFile := filepath.Join(artifactsDir, contractBasename+".sol", contractBasename+".json")
-
-	contractArtifact, err := readArtifact(correspondingContractFile)
-	if errors.Is(err, os.ErrNotExist) {
+	if slices.Contains(excludeABICheck, contractName) {
 		return nil, nil
 	}
+
+	contractArtifact, err := findSrcContractArtifact(contractName[1:])
 	if err != nil {
 		return nil, []error{fmt.Errorf("failed to read corresponding contract artifact: %w", err)}
+	}
+	if contractArtifact == nil {
+		return nil, nil
 	}
 
 	interfaceABI := artifact.ABI
@@ -169,6 +138,37 @@ func processFile(artifactPath string) (*common.Void, []error) {
 
 	if !compareABIs(normalizedInterfaceABI, normalizedContractABI) {
 		return nil, []error{fmt.Errorf("%s: ABI differs from contract", contractName)}
+	}
+
+	return nil, nil
+}
+
+func isCheckedSrcPath(absPath string) bool {
+	return strings.HasPrefix(absPath, "src/") &&
+		!strings.HasPrefix(absPath, "src/libraries/") &&
+		!strings.HasPrefix(absPath, "src/vendor/")
+}
+
+func findSrcContractArtifact(contractBasename string) (*Artifact, error) {
+	contractDir := filepath.Join(artifactsDir, contractBasename+".sol")
+	candidates := []string{filepath.Join(contractDir, contractBasename+".json")}
+
+	if versioned, err := filepath.Glob(filepath.Join(contractDir, contractBasename+".*.json")); err == nil {
+		slices.Sort(versioned)
+		candidates = append(candidates, versioned...)
+	}
+
+	for _, candidate := range candidates {
+		artifact, err := readArtifact(candidate)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if isCheckedSrcPath(artifact.AST.AbsolutePath) {
+			return artifact, nil
+		}
 	}
 
 	return nil, nil

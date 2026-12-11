@@ -6,15 +6,40 @@ import { INitroValidator } from "interfaces/L1/proofs/tee/INitroValidator.sol";
 import { GameType } from "src/libraries/bridge/Types.sol";
 
 interface ITEEProverRegistry {
+    event SignerRegistered(address indexed signer);
+    event SignerDeregistered(address indexed signer);
+    event ProposerSet(address indexed proposer, bool isValid);
+    event GameTypeUpdated(GameType gameType);
+    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
+    event ManagementTransferred(address indexed previousManager, address indexed newManager);
+    event Initialized(uint8 version);
+
+    error AttestationTooOld();
+    error AttestationFromFuture();
+    error InvalidPublicKey();
+    error PCR0NotFound();
+    error InvalidPCR0();
+    error NitroValidatorNotSet();
+    error DisputeGameFactoryNotSet();
+    error ImageHashReadFailed();
+    error InvalidGameType();
+
+    function __constructor__(INitroValidator nitroValidator, IDisputeGameFactory factory) external;
+
+    function MAX_AGE() external view returns (uint256);
     function NITRO_VALIDATOR() external view returns (INitroValidator);
     function DISPUTE_GAME_FACTORY() external view returns (IDisputeGameFactory);
     function gameType() external view returns (GameType);
-    function isRegisteredSigner(address signer) external view returns (bool);
-    function signerImageHash(address signer) external view returns (bytes32);
-    function isValidProposer(address proposer) external view returns (bool);
+    function isRegisteredSigner(address) external view returns (bool);
+    function signerImageHash(address) external view returns (bytes32);
+    function isValidProposer(address) external view returns (bool);
     function owner() external view returns (address);
     function manager() external view returns (address);
 
+    function transferOwnership(address newOwner) external;
+    function transferManagement(address newManager) external;
+    function renounceOwnership() external;
+    function renounceManagement() external;
     function setProposer(address proposer, bool isValid) external;
     function setGameType(GameType gameType_) external;
     function registerSigner(bytes calldata attestationTbs, bytes calldata signature, bytes calldata hints) external;
