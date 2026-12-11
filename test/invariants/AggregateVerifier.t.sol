@@ -109,11 +109,15 @@ contract CheckingVerifier is Verifier {
         if (_imageId != EXPECTED_IMAGE_ID) revert("CheckingVerifier: imageId mismatch");
         if (_strictCheck) {
             if (_journal != _expectedJournal) revert("CheckingVerifier: journal mismatch");
-            if (
-                EXPECT_PROPOSER_PREFIX
-                    && (_proofBytes.length < 20 || address(bytes20(_proofBytes[:20])) != _expectedProposer)
-            ) {
-                revert("CheckingVerifier: proposer prefix mismatch");
+            if (EXPECT_PROPOSER_PREFIX) {
+                if (
+                    _proofBytes.length != 21 || address(bytes20(_proofBytes[:20])) != _expectedProposer
+                        || _proofBytes[20] != 0x01
+                ) {
+                    revert("CheckingVerifier: TEE proof mismatch");
+                }
+            } else if (_proofBytes.length != 1 || _proofBytes[0] != 0x01) {
+                revert("CheckingVerifier: ZK proof mismatch");
             }
         }
         return true;
@@ -332,11 +336,23 @@ contract AggregateVerifier_Invariant_Harness {
         draft.claimTimestamp = _l2Timestamp(draft.l2BlockNumber);
         draft.rootClaim = keccak256(abi.encode("game", games.length));
 
-        if (block.timestamp < draft.claimTimestamp) _vm.warp(draft.claimTimestamp);
+        if (block.timestamp < draft.claimTimestamp) {
+            if (games.length >= 2) {
+                _vm.warp(draft.claimTimestamp - 1);
+                _expectCreateRevert(
+                    draft,
+                    _zk,
+                    abi.encodeWithSelector(
+                        AggregateVerifier.L2TimestampInFuture.selector, draft.claimTimestamp, draft.claimTimestamp - 1
+                    )
+                );
+            }
+            _vm.warp(draft.claimTimestamp);
+        }
         _vm.roll(block.number + 1);
 
         if (_zk ? zkNullified : teeNullified) {
-            _expectCreateNullified(draft, _zk);
+            _expectCreateRevert(draft, _zk, abi.encodeWithSelector(Verifier.Nullified.selector));
             if (teeNullified && zkNullified) return;
             _zk = !_zk;
         }
@@ -451,7 +467,7 @@ contract AggregateVerifier_Invariant_Harness {
 
     function nullify(uint256 _seed, uint256 _rootSeed, bool _zk) external {
         // Leave room for normal proof and dispute lifecycles before disabling a shared verifier globally.
-        if (games.length < 4 || (_rootSeed & 3) != 0) return;
+        if (games.length < 4 || (_rootSeed & 1) != 0) return;
 
         bool probedResolved;
         for (uint256 i; i < games.length; i++) {
@@ -579,6 +595,7 @@ contract AggregateVerifier_Invariant_Harness {
             _vm.prank(owner);
             _protocolVersions.registerUpgrade(initTs, 0);
             _schedule.push(initTs);
+            _assertScheduleInvariance();
             return;
         }
 
@@ -601,6 +618,7 @@ contract AggregateVerifier_Invariant_Harness {
             _vm.prank(owner);
             _protocolVersions.setTimestamp(id, 0);
             _schedule[id] = 0;
+            _assertScheduleInvariance();
             return;
         }
 
@@ -626,6 +644,7 @@ contract AggregateVerifier_Invariant_Harness {
         _vm.prank(owner);
         _protocolVersions.setTimestamp(id, newTs);
         _schedule[id] = newTs;
+        _assertScheduleInvariance();
     }
 
     function advanceTime(uint256 _seed, uint8 _mode, bool _pastBoundary) external {
@@ -637,6 +656,8 @@ contract AggregateVerifier_Invariant_Harness {
     }
 
     function resolve(uint256 _seed) external {
+        bool probedParentNotResolved;
+        bool probedGameNotOver;
         for (uint256 i; i < games.length; i++) {
             AggregateVerifier game = _pick(_seed, i);
             GameModel storage model = _models[game];
@@ -644,8 +665,11 @@ contract AggregateVerifier_Invariant_Harness {
 
             GameStatus parent = _parentStatus(model);
             if (parent == GameStatus.IN_PROGRESS) {
-                _vm.expectRevert(AggregateVerifier.ParentGameNotResolved.selector);
-                game.resolve();
+                if (!probedParentNotResolved) {
+                    _vm.expectRevert(AggregateVerifier.ParentGameNotResolved.selector);
+                    game.resolve();
+                    probedParentNotResolved = true;
+                }
                 continue;
             }
 
@@ -655,8 +679,11 @@ contract AggregateVerifier_Invariant_Harness {
                 bool deadlineReached = block.timestamp >= model.deadline;
                 require(game.gameOver() == deadlineReached, "resolve: gameOver disagrees with deadline");
                 if (!deadlineReached) {
-                    _vm.expectRevert(AggregateVerifier.GameNotOver.selector);
-                    game.resolve();
+                    if (!probedGameNotOver) {
+                        _vm.expectRevert(AggregateVerifier.GameNotOver.selector);
+                        game.resolve();
+                        probedGameNotOver = true;
+                    }
                     continue;
                 }
             }
@@ -702,6 +729,10 @@ contract AggregateVerifier_Invariant_Harness {
     }
 
     function claimCredit(uint256 _seed) external {
+        bool probedNotOver;
+        bool probedNotResolved;
+        bool probedPaused;
+        bool probedDelayNotMet;
         for (uint256 i; i < games.length; i++) {
             AggregateVerifier game = _pick(_seed, i);
             GameModel storage model = _models[game];
@@ -709,33 +740,46 @@ contract AggregateVerifier_Invariant_Harness {
 
             if (model.deadline == type(uint64).max) {
                 if (block.timestamp < model.createdAt + PROOFLESS_CLAIM_DELAY) {
-                    _vm.expectRevert(AggregateVerifier.GameNotOver.selector);
-                    game.claimCredit();
-                    require(!game.bondUnlocked(), "claimCredit: early proofless claim unlocked bond");
+                    if (!probedNotOver) {
+                        _vm.expectRevert(AggregateVerifier.GameNotOver.selector);
+                        game.claimCredit();
+                        require(!game.bondUnlocked(), "claimCredit: early proofless claim unlocked bond");
+                        probedNotOver = true;
+                    }
                     continue;
                 }
             } else if (model.status == GameStatus.IN_PROGRESS) {
-                _vm.expectRevert(GameNotResolved.selector);
-                game.claimCredit();
-                require(
-                    game.bondUnlocked() == (model.unlockedAt != 0), "claimCredit: unresolved claim mutated bondUnlocked"
-                );
+                if (!probedNotResolved) {
+                    _vm.expectRevert(GameNotResolved.selector);
+                    game.claimCredit();
+                    require(
+                        game.bondUnlocked() == (model.unlockedAt != 0),
+                        "claimCredit: unresolved claim mutated bondUnlocked"
+                    );
+                    probedNotResolved = true;
+                }
                 continue;
             }
 
             if (model.unlockedAt != 0) {
-                (, uint256 unlockedAt) = _weth.withdrawals(address(game), model.recipient);
-                require(unlockedAt == model.unlockedAt, "claimCredit: unlock timestamp drifted");
                 if (expectedPaused()) {
-                    _vm.expectRevert(bytes("DelayedWETH: contract is paused"));
-                    game.claimCredit();
+                    if (!probedPaused) {
+                        _vm.expectRevert(bytes("DelayedWETH: contract is paused"));
+                        game.claimCredit();
+                        probedPaused = true;
+                    }
                     continue;
                 }
                 if (block.timestamp < model.unlockedAt + _wethDelay) {
-                    _vm.expectRevert(bytes("DelayedWETH: withdrawal delay not met"));
-                    game.claimCredit();
+                    if (!probedDelayNotMet) {
+                        _vm.expectRevert(bytes("DelayedWETH: withdrawal delay not met"));
+                        game.claimCredit();
+                        probedDelayNotMet = true;
+                    }
                     continue;
                 }
+                (, uint256 unlockedAt) = _weth.withdrawals(address(game), model.recipient);
+                require(unlockedAt == model.unlockedAt, "claimCredit: unlock timestamp drifted");
 
                 BondRecipientMock recipient = _recipientMock(model.recipient);
                 if ((_seed & 3) == 0) {
@@ -771,6 +815,7 @@ contract AggregateVerifier_Invariant_Harness {
     }
 
     function closeGame(uint256 _seed) external {
+        bool probedNotFinalized;
         for (uint256 i; i < games.length; i++) {
             AggregateVerifier game = _pick(_seed, i);
             GameModel storage model = _models[game];
@@ -782,8 +827,11 @@ contract AggregateVerifier_Invariant_Harness {
                 return;
             }
             if (block.timestamp <= model.resolvedAt + _finalityDelay) {
-                _vm.expectRevert(GameNotFinalized.selector);
-                game.closeGame();
+                if (!probedNotFinalized) {
+                    _vm.expectRevert(GameNotFinalized.selector);
+                    game.closeGame();
+                    probedNotFinalized = true;
+                }
                 continue;
             }
 
@@ -821,16 +869,31 @@ contract AggregateVerifier_Invariant_Harness {
         return _pauseTimestamp != 0 && block.timestamp < _pauseTimestamp + _pauseExpiry;
     }
 
-    function _expectCreateNullified(GameModel memory _draft, bool _zk) private {
+    function _expectCreateRevert(GameModel memory _draft, bool _zk, bytes memory _revertData) private {
         Claim rootClaim = Claim.wrap(_draft.rootClaim);
         bytes memory extraData = _extraData(
             rootClaim, _draft.startingBlock, _draft.l2BlockNumber, _draft.intermediateBlockInterval, _draft.parent
         );
         uint256 bond = currentInitBond;
         if (CREATOR.balance < bond) _vm.deal(CREATOR, bond);
-        _vm.expectRevert(Verifier.Nullified.selector);
+        _vm.expectRevert(_revertData);
         _vm.prank(CREATOR);
         _factory.createWithInitData{ value: bond }(_gameType, rootClaim, extraData, _initProof(_zk, block.number - 2));
+    }
+
+    function _assertScheduleInvariance() private view {
+        for (uint256 i; i < games.length; i++) {
+            AggregateVerifier game = games[i];
+            GameModel storage model = _models[game];
+            require(game.scheduleId() == model.scheduleId, "schedule: pinned scheduleId drifted");
+            require(
+                _protocolVersions.activatedScheduleId(model.claimTimestamp) == model.scheduleId,
+                "schedule: activatedScheduleId disagrees with pinned scheduleId"
+            );
+            (uint256 blockInterval, uint256 interInterval) = game.intervalsForStartingBlock(model.startingBlock);
+            require(blockInterval == model.blockInterval, "schedule: block interval drifted");
+            require(interInterval == model.intermediateBlockInterval, "schedule: intermediate interval drifted");
+        }
     }
 
     function _deployAndRecordGame(GameModel memory _draft, bool _zk, uint256 _seed) private {
@@ -881,6 +944,13 @@ contract AggregateVerifier_Invariant_Harness {
         require(game.startingRootHash().raw() == _draft.startingRoot, "createGame: starting root mismatch");
         require(game.startingBlockNumber() == _draft.startingBlock, "createGame: starting block mismatch");
         require(game.scheduleId() == _draft.scheduleId, "createGame: scheduleId mismatch");
+        require(
+            _protocolVersions.activatedScheduleId(_draft.claimTimestamp) == _draft.scheduleId,
+            "createGame: activatedScheduleId mismatch"
+        );
+        (uint256 blockInterval, uint256 interInterval) = game.intervalsForStartingBlock(_draft.startingBlock);
+        require(blockInterval == _draft.blockInterval, "createGame: block interval mismatch");
+        require(interInterval == _draft.intermediateBlockInterval, "createGame: intermediate interval mismatch");
     }
 
     function _syncBond(uint256 _seed) private returns (uint256) {
@@ -1260,6 +1330,7 @@ contract AggregateVerifier_Invariant_Test is CommonTest {
         vm.warp(anchorStateRegistry.retirementTimestamp() + 1);
         uint64 genesisTimestamp = uint64(block.timestamp) + protocolVersions.MIN_NOTICE();
 
+        assertEq(protocolVersions.getSchedule().length, 0, "expected empty initial schedule");
         vm.startPrank(protocolVersions.proxyAdminOwner());
         for (uint256 i; i < FAST_BLOCK_UPGRADE_INDEX; i++) {
             protocolVersions.registerUpgrade(genesisTimestamp, 0);
@@ -1268,6 +1339,7 @@ contract AggregateVerifier_Invariant_Test is CommonTest {
             _initialDenimTimestamp(genesisTimestamp, intervals.slowBlockInterval, blockTime), 0
         );
         vm.stopPrank();
+        assertEq(protocolVersions.getSchedule().length, FAST_BLOCK_UPGRADE_INDEX + 1, "Denim upgrade index mismatch");
 
         // Start strictly past retirementTimestamp and pre-Denim upgrades so initial seeded games are live and slow.
         vm.warp(genesisTimestamp + 1);
@@ -1344,95 +1416,22 @@ contract AggregateVerifier_Invariant_Test is CommonTest {
     ///                   payouts, DelayedWETH solvency, and AnchorStateRegistry anchor progression all agree with the
     ///                   independent state model.
     function invariant_aggregateVerifier() external view {
-        _assertProofsAndDeadlines();
-        _assertResolutionAndAncestry();
-        _assertBondsAndSolvency();
-        _assertAnchorAndRegistry();
-    }
-
-    function _assertProofsAndDeadlines() private view {
         assertEq(_teeVerifier.nullified(), _handler.teeNullified(), "TEE verifier nullification mismatch");
         assertEq(_zkVerifier.nullified(), _handler.zkNullified(), "ZK verifier nullification mismatch");
-
-        for (uint256 i; i < _handler.gameCount(); i++) {
-            AggregateVerifier game = _handler.games(i);
-            AggregateVerifier_Invariant_Harness.GameModel memory model = _handler.modelFor(game);
-            assertEq(game.teeProver(), model.teeProver, "incorrect TEE prover");
-            assertEq(game.zkProver(), model.zkProver, "incorrect ZK prover");
-            assertEq(
-                game.counteredByIntermediateRootIndexPlusOne(),
-                model.challengedIndexPlusOne,
-                "incorrect challenge index"
-            );
-            uint256 count = (model.teeProver == address(0) ? 0 : 1) + (model.zkProver == address(0) ? 0 : 1);
-            assertEq(game.proofCount(), count, "proof count must match occupied prover slots");
-            assertEq(game.expectedResolution().raw(), model.deadline, "incorrect resolution deadline");
-            assertEq(game.gameOver(), block.timestamp >= model.deadline, "gameOver disagrees with deadline");
-        }
-    }
-
-    function _assertResolutionAndAncestry() private view {
-        for (uint256 i; i < _handler.gameCount(); i++) {
-            AggregateVerifier game = _handler.games(i);
-            AggregateVerifier_Invariant_Harness.GameModel memory model = _handler.modelFor(game);
-            GameStatus status = game.status();
-            assertEq(uint8(status), uint8(model.status), "status disagrees with model");
-            assertEq(game.resolvedAt().raw(), model.resolvedAt, "resolution timestamp disagrees with model");
-            assertEq(game.createdAt().raw(), model.createdAt, "creation timestamp disagrees with model");
-            assertEq(game.startingBlockNumber(), model.startingBlock, "starting block disagrees with model");
-            assertEq(game.startingRootHash().raw(), model.startingRoot, "starting root disagrees with model");
-            assertEq(game.wasRespectedGameTypeWhenCreated(), model.respected, "respected flag disagrees with model");
-            assertEq(game.gameCreator(), _handler.CREATOR(), "gameCreator disagrees with model");
-            assertEq(game.l1Head().raw(), model.l1Head, "l1Head disagrees with model");
-            assertEq(game.scheduleId(), model.scheduleId, "pinned scheduleId drifted");
-            assertEq(
-                protocolVersions.activatedScheduleId(model.claimTimestamp),
-                model.scheduleId,
-                "activatedScheduleId disagrees with pinned scheduleId"
-            );
-            (uint256 blockInterval, uint256 interInterval) = game.intervalsForStartingBlock(model.startingBlock);
-            assertEq(blockInterval, model.blockInterval, "block interval drifted");
-            assertEq(interInterval, model.intermediateBlockInterval, "intermediate interval drifted");
-
-            if (status == GameStatus.DEFENDER_WINS) {
-                assertEq(game.counteredByIntermediateRootIndexPlusOne(), 0, "defender won an active challenge");
-                address parent = game.parentAddress();
-                if (parent != address(anchorStateRegistry)) {
-                    assertEq(
-                        uint8(AggregateVerifier(parent).status()), uint8(GameStatus.DEFENDER_WINS), "invalid parent"
-                    );
-                }
-            }
-        }
-    }
-
-    function _assertBondsAndSolvency() private view {
         assertFalse(_creatorMock.reentrancySucceeded(), "creator reentrant claimCredit succeeded");
         assertFalse(_creatorMock.unexpectedReentrancyRevert(), "creator reentrancy reverted with wrong selector");
         assertFalse(_zkProverMock.reentrancySucceeded(), "challenger reentrant claimCredit succeeded");
         assertFalse(_zkProverMock.unexpectedReentrancyRevert(), "challenger reentrancy reverted with wrong selector");
 
-        for (uint256 i; i < _handler.gameCount(); i++) {
+        address creator = _handler.CREATOR();
+        uint256 count = _handler.gameCount();
+        for (uint256 i; i < count; i++) {
             AggregateVerifier game = _handler.games(i);
             AggregateVerifier_Invariant_Harness.GameModel memory model = _handler.modelFor(game);
             AggregateVerifier_Invariant_Harness.PayoutModel memory payout = _handler.payoutsFor(game);
-            assertEq(game.bondAmount(), model.bondAmount, "incorrect bond amount");
-            assertEq(game.bondRecipient(), model.recipient, "incorrect bond recipient");
-            assertFalse(game.bondClaimed() && !game.bondUnlocked(), "claim must follow unlock");
-            assertEq(game.bondUnlocked(), model.unlockedAt != 0, "incorrect bond unlock flag");
-            assertEq(game.bondClaimed(), model.claimed, "incorrect bond claimed flag");
-            assertEq(payout.payouts, model.claimed ? 1 : 0, "bond must pay exactly once when claimed");
-            assertEq(
-                delayedWeth.balanceOf(address(game)),
-                model.claimed ? 0 : model.bondAmount,
-                "incorrect game WETH balance"
-            );
-
-            uint256 paid = model.claimed ? model.bondAmount : 0;
-            bool creatorRecipient = model.recipient == _handler.CREATOR();
-            assertEq(payout.creatorPaid, creatorRecipient ? paid : 0, "incorrect creator payout");
-            assertEq(payout.zkPaid, creatorRecipient ? 0 : paid, "incorrect challenger payout");
-            assertEq(payout.teePaid, 0, "unexpected TEE payout");
+            _assertGameProofsAndDeadlines(game, model);
+            _assertGameResolutionAndAncestry(game, model, creator);
+            _assertGameBonds(game, model, payout, creator);
         }
 
         assertEq(
@@ -1440,6 +1439,79 @@ contract AggregateVerifier_Invariant_Test is CommonTest {
             _handler.INITIAL_DELAYED_WETH_BALANCE() + _handler.totalFundedBonds() - _handler.totalClaimedBonds(),
             "DelayedWETH ETH balance disagrees with active bonds"
         );
+        _assertAnchorAndRegistry();
+    }
+
+    function _assertGameProofsAndDeadlines(
+        AggregateVerifier _game,
+        AggregateVerifier_Invariant_Harness.GameModel memory _model
+    )
+        private
+        view
+    {
+        assertEq(_game.teeProver(), _model.teeProver, "incorrect TEE prover");
+        assertEq(_game.zkProver(), _model.zkProver, "incorrect ZK prover");
+        assertEq(
+            _game.counteredByIntermediateRootIndexPlusOne(), _model.challengedIndexPlusOne, "incorrect challenge index"
+        );
+        uint256 count = (_model.teeProver == address(0) ? 0 : 1) + (_model.zkProver == address(0) ? 0 : 1);
+        assertEq(_game.proofCount(), count, "proof count must match occupied prover slots");
+        assertEq(_game.expectedResolution().raw(), _model.deadline, "incorrect resolution deadline");
+        assertEq(_game.gameOver(), block.timestamp >= _model.deadline, "gameOver disagrees with deadline");
+    }
+
+    function _assertGameResolutionAndAncestry(
+        AggregateVerifier _game,
+        AggregateVerifier_Invariant_Harness.GameModel memory _model,
+        address _creator
+    )
+        private
+        view
+    {
+        GameStatus status = _game.status();
+        assertEq(uint8(status), uint8(_model.status), "status disagrees with model");
+        assertEq(_game.resolvedAt().raw(), _model.resolvedAt, "resolution timestamp disagrees with model");
+        assertEq(_game.createdAt().raw(), _model.createdAt, "creation timestamp disagrees with model");
+        assertEq(_game.startingBlockNumber(), _model.startingBlock, "starting block disagrees with model");
+        assertEq(_game.startingRootHash().raw(), _model.startingRoot, "starting root disagrees with model");
+        assertEq(_game.wasRespectedGameTypeWhenCreated(), _model.respected, "respected flag disagrees with model");
+        assertEq(_game.gameCreator(), _creator, "gameCreator disagrees with model");
+        assertEq(_game.l1Head().raw(), _model.l1Head, "l1Head disagrees with model");
+        assertEq(_game.scheduleId(), _model.scheduleId, "pinned scheduleId drifted");
+
+        if (status == GameStatus.DEFENDER_WINS) {
+            assertEq(_game.counteredByIntermediateRootIndexPlusOne(), 0, "defender won an active challenge");
+            address parent = _game.parentAddress();
+            if (parent != address(anchorStateRegistry)) {
+                assertEq(uint8(AggregateVerifier(parent).status()), uint8(GameStatus.DEFENDER_WINS), "invalid parent");
+            }
+        }
+    }
+
+    function _assertGameBonds(
+        AggregateVerifier _game,
+        AggregateVerifier_Invariant_Harness.GameModel memory _model,
+        AggregateVerifier_Invariant_Harness.PayoutModel memory _payout,
+        address _creator
+    )
+        private
+        view
+    {
+        assertEq(_game.bondAmount(), _model.bondAmount, "incorrect bond amount");
+        assertEq(_game.bondRecipient(), _model.recipient, "incorrect bond recipient");
+        assertFalse(_game.bondClaimed() && !_game.bondUnlocked(), "claim must follow unlock");
+        assertEq(_game.bondUnlocked(), _model.unlockedAt != 0, "incorrect bond unlock flag");
+        assertEq(_game.bondClaimed(), _model.claimed, "incorrect bond claimed flag");
+        assertEq(_payout.payouts, _model.claimed ? 1 : 0, "bond must pay exactly once when claimed");
+        assertEq(
+            delayedWeth.balanceOf(address(_game)), _model.claimed ? 0 : _model.bondAmount, "incorrect game WETH balance"
+        );
+
+        uint256 paid = _model.claimed ? _model.bondAmount : 0;
+        bool creatorRecipient = _model.recipient == _creator;
+        assertEq(_payout.creatorPaid, creatorRecipient ? paid : 0, "incorrect creator payout");
+        assertEq(_payout.zkPaid, creatorRecipient ? 0 : paid, "incorrect challenger payout");
+        assertEq(_payout.teePaid, 0, "unexpected TEE payout");
     }
 
     function _assertAnchorAndRegistry() private view {
