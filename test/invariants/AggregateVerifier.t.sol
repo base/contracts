@@ -5,6 +5,7 @@ import { Vm } from "lib/forge-std/src/Vm.sol";
 
 import { AggregateVerifier } from "src/L1/proofs/AggregateVerifier.sol";
 import { Verifier } from "src/L1/proofs/Verifier.sol";
+import { ClaimAlreadyResolved, NoCreditToClaim } from "src/libraries/bridge/Errors.sol";
 import { Claim } from "src/libraries/bridge/LibUDT.sol";
 import { GameStatus, GameType, GameTypes, Hash, Proposal } from "src/libraries/bridge/Types.sol";
 
@@ -534,9 +535,8 @@ contract AggregateVerifier_Invariant_Harness {
             GameModel storage model = _models[game];
             if (model.status != GameStatus.IN_PROGRESS) {
                 if (!probedInvalid) {
-                    try game.resolve() {
-                        revert("resolve: repeat resolve succeeded");
-                    } catch { }
+                    _vm.expectRevert(ClaimAlreadyResolved.selector);
+                    game.resolve();
                     probedInvalid = true;
                 }
                 continue;
@@ -597,13 +597,22 @@ contract AggregateVerifier_Invariant_Harness {
             AggregateVerifier game = _pick(_seed, i);
             GameModel storage model = _models[game];
 
+            if (model.claimed) {
+                if (!probedInvalid) {
+                    _vm.expectRevert(NoCreditToClaim.selector);
+                    game.claimCredit();
+                    probedInvalid = true;
+                }
+                continue;
+            }
+
             bool waitingWindow = model.deadline == type(uint64).max
                 ? block.timestamp < model.createdAt + PROOFLESS_CLAIM_DELAY
                 : model.status == GameStatus.IN_PROGRESS;
             bool waitingWithdraw =
                 model.unlockedAt != 0 && (expectedPaused() || block.timestamp < model.unlockedAt + _wethDelay);
 
-            if (model.claimed || waitingWindow || waitingWithdraw) {
+            if (waitingWindow || waitingWithdraw) {
                 if (!probedInvalid) {
                     try game.claimCredit() {
                         revert("claimCredit: ineligible claim succeeded");
@@ -857,10 +866,9 @@ contract AggregateVerifier_Invariant_Harness {
 
         uint256 bond = currentInitBond;
         if (CREATOR.balance < bond) _vm.deal(CREATOR, bond);
+        _vm.expectRevert(AggregateVerifier.InvalidParentGame.selector);
         _vm.prank(CREATOR);
-        try _factory.createWithInitData{ value: bond }(_gameType, rootClaim, extraData, proof) {
-            revert("createGame: invalid parent succeeded");
-        } catch { }
+        _factory.createWithInitData{ value: bond }(_gameType, rootClaim, extraData, proof);
     }
 
     function _armVerifier(bool _zk, bytes32 _journal, address _proposer) private {
