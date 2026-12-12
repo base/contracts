@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.15;
 
-import { BadExtraData, GameNotResolved } from "src/libraries/bridge/Errors.sol";
+import { BadExtraData, BondTransferFailed, GameNotResolved } from "src/libraries/bridge/Errors.sol";
 import { IAnchorStateRegistry } from "interfaces/L1/proofs/IAnchorStateRegistry.sol";
 import { IDelayedWETH } from "interfaces/L1/proofs/IDelayedWETH.sol";
 import { IDisputeGame } from "interfaces/L1/proofs/IDisputeGame.sol";
@@ -14,8 +14,41 @@ import { IVerifier } from "interfaces/L1/proofs/IVerifier.sol";
 import { IProtocolVersions } from "interfaces/L1/IProtocolVersions.sol";
 
 import { LibClone } from "lib/solady/src/utils/LibClone.sol";
+import { ReentrancyGuard } from "lib/solady/src/utils/ReentrancyGuard.sol";
 
 import { BaseTest } from "./BaseTest.t.sol";
+
+/// @notice Bond recipient mock that can reject ETH transfers or attempt reentrant `claimCredit()` on payout.
+contract BondRecipientMock {
+    bool public rejectEth;
+    bool public reenterOnReceive;
+    bool public reentered;
+    bool public reentrancySucceeded;
+    bytes4 public reentrancyRevertSelector;
+    AggregateVerifier private _activeGame;
+
+    function setRejectEth(bool _reject) external {
+        rejectEth = _reject;
+    }
+
+    function armReentry(AggregateVerifier _game) external {
+        _activeGame = _game;
+        reenterOnReceive = true;
+    }
+
+    receive() external payable {
+        if (rejectEth) revert("BondRecipientMock: rejected");
+        if (reenterOnReceive) {
+            reenterOnReceive = false;
+            reentered = true;
+            try _activeGame.claimCredit() {
+                reentrancySucceeded = true;
+            } catch (bytes memory reason) {
+                if (reason.length >= 4) reentrancyRevertSelector = bytes4(reason);
+            }
+        }
+    }
+}
 
 contract AggregateVerifierTest is BaseTest {
     using LibClone for address;
@@ -595,6 +628,59 @@ contract AggregateVerifierTest is BaseTest {
         _expectDeployWithInvalidBlockIntervalsReverts(0, SLOW_INTERMEDIATE_BLOCK_INTERVAL);
         _expectDeployWithInvalidBlockIntervalsReverts(SLOW_BLOCK_INTERVAL, 0);
         _expectDeployWithInvalidBlockIntervalsReverts(3, 2);
+    }
+
+    function test_claimCredit_transferFailureRollsBack_succeeds() public {
+        BondRecipientMock recipient = new BondRecipientMock();
+        recipient.setRejectEth(true);
+
+        Claim rootClaim = _advanceL2BlockAndClaim();
+        bytes memory proof = _generateProof("tee-proof-reject", AggregateVerifier.ProofType.TEE);
+        AggregateVerifier game = _createAggregateVerifierGame(
+            address(recipient), rootClaim, currentL2BlockNumber, address(anchorStateRegistry), proof
+        );
+
+        vm.warp(block.timestamp + aggregateVerifierImpl.SLOW_FINALIZATION_DELAY());
+        game.resolve();
+        game.claimCredit();
+        vm.warp(block.timestamp + DELAYED_WETH_DELAY);
+
+        vm.expectRevert(BondTransferFailed.selector);
+        game.claimCredit();
+        assertFalse(game.bondClaimed());
+        assertEq(delayedWETH.balanceOf(address(game)), INIT_BOND);
+        assertEq(address(recipient).balance, 0);
+
+        recipient.setRejectEth(false);
+        game.claimCredit();
+        assertTrue(game.bondClaimed());
+        assertEq(delayedWETH.balanceOf(address(game)), 0);
+        assertEq(address(recipient).balance, INIT_BOND);
+    }
+
+    function test_claimCredit_reentrancy_reverts() public {
+        BondRecipientMock recipient = new BondRecipientMock();
+
+        Claim rootClaim = _advanceL2BlockAndClaim();
+        bytes memory proof = _generateProof("tee-proof-reenter", AggregateVerifier.ProofType.TEE);
+        AggregateVerifier game = _createAggregateVerifierGame(
+            address(recipient), rootClaim, currentL2BlockNumber, address(anchorStateRegistry), proof
+        );
+
+        vm.warp(block.timestamp + aggregateVerifierImpl.SLOW_FINALIZATION_DELAY());
+        game.resolve();
+        game.claimCredit();
+        vm.warp(block.timestamp + DELAYED_WETH_DELAY);
+
+        recipient.armReentry(game);
+        game.claimCredit();
+
+        assertTrue(recipient.reentered());
+        assertFalse(recipient.reentrancySucceeded());
+        assertEq(recipient.reentrancyRevertSelector(), ReentrancyGuard.Reentrancy.selector);
+        assertTrue(game.bondClaimed());
+        assertEq(delayedWETH.balanceOf(address(game)), 0);
+        assertEq(address(recipient).balance, INIT_BOND);
     }
 
     function _advanceL2BlockAndClaim() private returns (Claim rootClaim) {
