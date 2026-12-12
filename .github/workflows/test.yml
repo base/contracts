@@ -53,14 +53,21 @@ jobs:
         run: just forge-build
         id: build
 
+      - name: Run Go tests
+        run: go test ./...
+
       - name: Run interfaces check
         run: just interfaces-check-no-build
 
-      - name: Validate semver-lock
-        id: semver-lock
-        run: |
-          just semver-lock
-          git diff --exit-code snapshots/semver-lock.json
+      - name: Check contract sizes
+        run: just size-check
+
+      - name: Validate snapshots
+        id: snapshots
+        run: just snapshots-check
+
+      - name: Validate storage spacers
+        run: just validate-spacers-no-build
 
       - name: Run Forge tests
         run: just test

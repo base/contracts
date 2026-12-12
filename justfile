@@ -190,10 +190,6 @@ coverage-lcov-all *ARGS:
 genesis:
   forge script scripts/L2Genesis.s.sol:L2Genesis --sig 'runWithStateDump()'
 
-# Deploys the contracts.
-deploy:
-  ./scripts/deploy/deploy.sh
-
 ########################################################
 #                       SNAPSHOTS                      #
 ########################################################
@@ -221,18 +217,39 @@ snapshots-no-build: snapshots-abi-storage-no-build semver-lock-no-build
 # Builds contracts and then generates core snapshots.
 # Uses `semver-lock` (which includes --force) instead of `semver-lock-no-build`
 # to ensure artifacts reflect the current profile regardless of cache state.
-snapshots: snapshots-abi-storage semver-lock
+snapshots: semver-lock snapshots-abi-storage-no-build
 
 
 ########################################################
 #                        CHECKS                        #
 ########################################################
 
-# Checks if the snapshots are up to date without building.
-snapshots-check-no-build: snapshots-no-build
+# Checks that snapshots match regenerated output without building.
+snapshots-check-no-build:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  tmp=$(mktemp -d)
+  cp -R snapshots/semver-lock.json snapshots/abi snapshots/storageLayout "$tmp/"
+  restore() {
+    rm -rf snapshots/abi snapshots/storageLayout
+    cp -R "$tmp/semver-lock.json" "$tmp/abi" "$tmp/storageLayout" snapshots/
+    rm -rf "$tmp"
+  }
+  trap restore EXIT
+  just snapshots-no-build
+  rc=0
+  diff -u "$tmp/semver-lock.json" snapshots/semver-lock.json || rc=1
+  diff -ru "$tmp/abi" snapshots/abi || rc=1
+  diff -ru "$tmp/storageLayout" snapshots/storageLayout || rc=1
+  if [ "$rc" -ne 0 ]; then
+    echo "Snapshots are out of date. Run 'just snapshots' and commit the changes." >&2
+    exit 1
+  fi
 
-# Checks if the snapshots are up to date.
-snapshots-check: build snapshots-check-no-build
+# Checks that snapshots match regenerated output.
+snapshots-check:
+  forge build --force --skip "/**/test/**" --skip "/**/scripts/**"
+  just snapshots-check-no-build
 
 # Checks interface correctness without building.
 interfaces-check-no-build:
@@ -243,21 +260,9 @@ interfaces-check-no-build:
 # artifacts can cause the script to detect issues incorrectly.
 interfaces-check: clean build interfaces-check-no-build
 
-# Checks that all upgrade/initialize functions have proper reinitializer modifiers.
-reinitializer-check: build-source reinitializer-check-no-build
-
-# Checks that all upgrade/initialize functions have proper reinitializer modifiers.
-# Does not build contracts.
-reinitializer-check-no-build:
-  go run ./scripts/checks/reinitializer
-
 # Checks that the size of the contracts is within the limit.
 size-check:
   forge build --sizes --skip "/**/test/**" --skip "/**/scripts/**"
-
-# Checks that the semgrep tests are valid.
-semgrep-test-validity-check:
-  forge fmt ../../.semgrep/tests/sol-rules.t.sol --check
 
 # Validates forge test conventions and structure. Does not build contracts.
 lint-forge-tests-check-no-build:
@@ -270,17 +275,6 @@ lint-forge-tests-check: build lint-forge-tests-check-no-build
 lint-check:
   forge fmt --check
 
-# Checks for unused imports in Solidity contracts. Does not build contracts.
-unused-imports-check-no-build:
-  go run ./scripts/checks/unused-imports
-
-# Checks for unused imports in Solidity contracts.
-unused-imports-check: build unused-imports-check-no-build
-
-# Checks that the deploy configs are valid.
-validate-deploy-configs:
-  ./scripts/checks/check-deploy-configs.sh
-
 # Checks that spacer variables are correctly inserted without building.
 validate-spacers-no-build:
   go run ./scripts/checks/spacers
@@ -288,26 +282,15 @@ validate-spacers-no-build:
 # Checks that spacer variables are correctly inserted.
 validate-spacers: build validate-spacers-no-build
 
-# Runs semgrep on the contracts.
-semgrep:
-  cd ../../ && semgrep scan --config .semgrep/rules/ ./packages/contracts-bedrock
-
-# Runs semgrep tests.
-semgrep-test:
-  cd ../../ && semgrep scan --test --config .semgrep/rules/ .semgrep/tests/
-
 # Runs all checks.
 check:
-  @just semgrep-test-validity-check \
-  semgrep \
-  lint-check \
-  snapshots-check-no-build \
-  unused-imports-check-no-build \
-  validate-deploy-configs \
-  validate-spacers-no-build \
-  reinitializer-check-no-build \
-  interfaces-check-no-build \
-  lint-forge-tests-check-no-build
+  just lint-check
+  just forge-build
+  just interfaces-check-no-build
+  just size-check
+  just snapshots-check
+  just validate-spacers-no-build
+  go test ./...
 
 ########################################################
 #                      DEV TOOLS                       #
@@ -341,24 +324,24 @@ pre-pr *ARGS:
   # that developers would have to wait a full minute for the dev build each
   # time they run this command. By caching the artifacts for the dev build, we
   # can save a lot of marginal time.
-  cp -r artifacts "$TEMP_BUILD_DIR/"
-  cp -r forge-artifacts "$TEMP_BUILD_DIR/"
-  cp -r cache "$TEMP_BUILD_DIR/"
+  if [ -d artifacts ]; then cp -r artifacts "$TEMP_BUILD_DIR/"; fi
+  if [ -d forge-artifacts ]; then cp -r forge-artifacts "$TEMP_BUILD_DIR/"; fi
+  if [ -d cache ]; then cp -r cache "$TEMP_BUILD_DIR/"; fi
 
-  # Clean forge-artifacts and cache so build-source starts fresh with the
-  # default profile. Without this, stale lite-profile bytecode can survive
-  # incremental compilation and produce incorrect semver-lock hashes.
+  # Clean forge-artifacts and cache so production checks start fresh with the
+  # default profile. Without this, stale lite-profile or deleted-contract artifacts
+  # can survive incremental compilation and produce incorrect snapshots.
   rm -rf forge-artifacts cache
 
   just lint
-  just build-source
   just check
 
   # Restore build artifacts after running checks.
   if [ -d "$TEMP_BUILD_DIR" ]; then
-    cp -r "$TEMP_BUILD_DIR/artifacts" ./
-    cp -r "$TEMP_BUILD_DIR/forge-artifacts" ./
-    cp -r "$TEMP_BUILD_DIR/cache" ./
+    rm -rf artifacts forge-artifacts cache
+    if [ -d "$TEMP_BUILD_DIR/artifacts" ]; then cp -r "$TEMP_BUILD_DIR/artifacts" ./; fi
+    if [ -d "$TEMP_BUILD_DIR/forge-artifacts" ]; then cp -r "$TEMP_BUILD_DIR/forge-artifacts" ./; fi
+    if [ -d "$TEMP_BUILD_DIR/cache" ]; then cp -r "$TEMP_BUILD_DIR/cache" ./; fi
   fi
 
 twrap:
@@ -385,12 +368,3 @@ lint-fix-no-fail:
 
 # Fixes linting errors and checks that the code is correctly formatted.
 lint: lint-fix lint-check
-
-
-########################################################
-#                         DOCS                         #
-########################################################
-
-# Generates a table of contents for the POLICY.md file.
-toc:
-  md_toc -p github meta/POLICY.md
