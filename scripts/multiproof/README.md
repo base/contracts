@@ -70,18 +70,20 @@ On success, deployed addresses are printed to the console and saved to `deployme
 
 The proving system needs a recent anchor state to catch up to chain tip. Set this immediately after deployment using a fresh block.
 
+Replace `<L2_ARCHIVE_RPC_URL>` with your Base Sepolia archive RPC URL and `<L2_ROLLUP_RPC_URL>` with the Base Sepolia op-node RPC URL that supports `optimism_outputAtBlock`. Use your Ethereum Sepolia RPC URL for `<L1_SEPOLIA_RPC_URL>` and your enclave RPC URL for `<ENCLAVE_RPC_URL>`.
+
 ```bash
 # 1. Get the latest L2 block number
-BLOCK=$(cast block-number --rpc-url https://base-sepolia-archive-k8s-dev.cbhq.net:8545)
+BLOCK=$(cast block-number --rpc-url "<L2_ARCHIVE_RPC_URL>")
 
 # 2. Get the output root at that block
-OUTPUT_ROOT=$(cast rpc optimism_outputAtBlock $(cast 2h $BLOCK) --rpc-url https://base-sepolia-archive-k8s-dev.cbhq.net:7545 | jq -r '.outputRoot')
+OUTPUT_ROOT=$(cast rpc optimism_outputAtBlock $(cast 2h $BLOCK) --rpc-url "<L2_ROLLUP_RPC_URL>" | jq -r '.outputRoot')
 
 # 3. Set the anchor state on the deployed MockAnchorStateRegistry
 #    Replace 0x983b... with the AnchorStateRegistry address from your deployment output
 cast send 0x983bD53AE522C74F1d505fb3A55d5d5B774573A7 \
   "setAnchorState(bytes32,uint256)" $OUTPUT_ROOT $BLOCK \
-  --rpc-url https://c3-chainproxy-eth-sepolia-full-dev.cbhq.net \
+  --rpc-url "<L1_SEPOLIA_RPC_URL>" \
   --ledger --mnemonic-derivation-path "m/44'/60'/1'/0/0"
 ```
 
@@ -92,7 +94,7 @@ cast send 0x983bD53AE522C74F1d505fb3A55d5d5B774573A7 \
 Query the enclave for its signer public key:
 
 ```bash
-cast rpc enclave_signerPublicKey -r https://base-proofs-prover-nitro-dev.cbhq.net
+cast rpc enclave_signerPublicKey -r "<ENCLAVE_RPC_URL>"
 ```
 
 This returns a raw byte array representing an uncompressed secp256k1 public key (65 bytes, starting with `0x04`). To convert it to an Ethereum address, strip the `0x04` prefix byte, keccak256-hash the remaining 64 bytes, and take the last 20 bytes:
@@ -120,7 +122,7 @@ Call `addDevSigner` on the deployed `DevTEEProverRegistry` with the **signer add
 cast send 0x587d410B205449fB889EC4a5b351D375C656d084 \
   "addDevSigner(address)" \
   0x080f42420846c613158D7b4334257C78bE5A9B90 \
-  --rpc-url https://c3-chainproxy-eth-sepolia-full-dev.cbhq.net \
+  --rpc-url "<L1_SEPOLIA_RPC_URL>" \
   --ledger --mnemonic-derivation-path "m/44'/60'/1'/0/0"
 ```
 
