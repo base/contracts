@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/hex"
+	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/base/contracts/scripts/checks/common"
@@ -12,7 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 )
 
-const semverLockFile = "snapshots/semver-lock.json"
+const defaultSemverLockFile = "snapshots/semver-lock.json"
 
 type SemverLockOutput struct {
 	InitCodeHash   string `json:"initCodeHash"`
@@ -25,6 +27,9 @@ type SemverLockResult struct {
 }
 
 func main() {
+	outFile := flag.String("out", defaultSemverLockFile, "output path for semver lock file")
+	flag.Parse()
+
 	results, err := common.ProcessFilesGlob(
 		[]string{"forge-artifacts/**/*.json"},
 		[]string{},
@@ -43,11 +48,16 @@ func main() {
 		output[result.ContractKey] = result.SemverLockOutput
 	}
 
-	if err := common.WriteJSON(output, semverLockFile); err != nil {
-		panic(err)
+	if err := os.MkdirAll(filepath.Dir(*outFile), os.ModePerm); err != nil {
+		fmt.Printf("Failed to create output directory: %v\n", err)
+		os.Exit(1)
+	}
+	if err := common.WriteJSON(output, *outFile); err != nil {
+		fmt.Printf("Failed to write semver lock file: %v\n", err)
+		os.Exit(1)
 	}
 
-	fmt.Printf("Wrote semver lock file to \"%s\".\n", semverLockFile)
+	fmt.Printf("Wrote semver lock file to \"%s\".\n", *outFile)
 }
 
 func processFile(file string) (*SemverLockResult, []error) {

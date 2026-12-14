@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,12 +11,15 @@ import (
 	"github.com/ethereum-optimism/optimism/op-chain-ops/solc"
 )
 
-const (
-	storageLayoutDir = "snapshots/storageLayout"
-	abiDir           = "snapshots/abi"
-)
+const defaultOutDir = "snapshots"
 
 func main() {
+	outDir := flag.String("out", defaultOutDir, "output directory for abi and storageLayout snapshots")
+	flag.Parse()
+
+	storageLayoutDir := filepath.Join(*outDir, "storageLayout")
+	abiDir := filepath.Join(*outDir, "abi")
+
 	if err := resetDirectory(storageLayoutDir); err != nil {
 		fmt.Printf("Failed to reset storage layout directory: %v\n", err)
 		os.Exit(1)
@@ -28,14 +32,16 @@ func main() {
 	if _, err := common.ProcessFilesGlob(
 		[]string{"forge-artifacts/**/*.json"},
 		[]string{},
-		processFile,
+		func(file string) (common.Void, []error) {
+			return processFile(file, abiDir, storageLayoutDir)
+		},
 	); err != nil {
 		fmt.Printf("Failed to generate snapshots: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func processFile(file string) (common.Void, []error) {
+func processFile(file, abiDir, storageLayoutDir string) (common.Void, []error) {
 	artifact, err := common.ReadForgeArtifact(file)
 	if err != nil {
 		return common.Void{}, []error{err}

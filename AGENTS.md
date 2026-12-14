@@ -10,7 +10,7 @@ tests win.
 - `just snapshots` — regenerates ABI, storage layout, and semver-lock in one shot. Run after source changes that affect API, storage, or semver snapshots.
 - `just semver-lock` — full source build + semver hash. Run before pushing semver-tagged `src/` changes or when `snapshots/semver-lock.json` may change. Do not use `just semver-lock-no-build` after source edits; it reads existing artifacts and can write stale hashes.
 - `just semver-lock-no-build` — hash only, from existing artifacts.
-- CI runs `just lint-check`, `just forge-build`, `go test ./...`, `just interfaces-check-no-build`, `just size-check`, `just snapshots-check` (diffing `snapshots/semver-lock.json`, `snapshots/abi`, and `snapshots/storageLayout`), `just validate-spacers-no-build`, and `just test`. Run `just check` locally for the same non-Foundry-test checks.
+- CI runs `just lint-check`, `go test ./...`, `just snapshots-check` (diffing `snapshots/semver-lock.json`, `snapshots/abi`, and `snapshots/storageLayout`), `just size-check`, `just validate-spacers-no-build`, `just forge-build`, `just interfaces-check-no-build`, and `just test`. Run `just check` locally for the same non-Foundry-test checks.
 - Snapshot generation is handled by Go scripts under `scripts/autogen`.
 - Tests: `just test` (full suite), `just test --match-path <file>` (single file), `just test --match-test <name>` (single test).
 - mise is used to keep local and CI Foundry versions in sync. Run `mise install` once after cloning.

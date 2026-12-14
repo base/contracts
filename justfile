@@ -53,8 +53,8 @@ forge-build-dev *ARGS:
   FOUNDRY_PROFILE=lite forge build {{ARGS}}
 
 # Builds source contracts only.
-build-source:
-  forge build --skip "/**/test/**" --skip "/**/scripts/**"
+build-source *ARGS:
+  forge build --skip "/**/test/**" --skip "/**/scripts/**" {{ARGS}}
 
 # Builds source contracts and scripts, skipping tests.
 build-no-tests:
@@ -194,21 +194,24 @@ genesis:
 #                       SNAPSHOTS                      #
 ########################################################
 
-# Generates ABI snapshots for contracts.
-snapshots-abi-storage-no-build:
-  go run ./scripts/autogen/generate-snapshots .
+# Generates ABI and storage layout snapshots for contracts without building.
+snapshots-abi-storage-no-build *ARGS:
+  go run ./scripts/autogen/generate-snapshots {{ARGS}}
 
-# Generates ABI snapshots for contracts.
-snapshots-abi-storage: build-source snapshots-abi-storage-no-build
+# Generates ABI and storage layout snapshots for contracts.
+# Uses --force to ensure artifacts reflect the current profile regardless of cache state.
+snapshots-abi-storage:
+  just build-source --force
+  just snapshots-abi-storage-no-build
 
 # Updates the snapshots/semver-lock.json file without building contracts.
-semver-lock-no-build:
-  go run scripts/autogen/generate-semver-lock/main.go
+semver-lock-no-build *ARGS:
+  go run ./scripts/autogen/generate-semver-lock {{ARGS}}
 
 # Updates the snapshots/semver-lock.json file.
 # Uses --force to ensure artifacts reflect the current profile regardless of cache state.
 semver-lock:
-  forge build --force --skip "/**/test/**" --skip "/**/scripts/**"
+  just build-source --force
   just semver-lock-no-build
 
 # Generates core snapshots without building contracts.
@@ -229,18 +232,15 @@ snapshots-check-no-build:
   #!/usr/bin/env bash
   set -euo pipefail
   tmp=$(mktemp -d)
-  cp -R snapshots/semver-lock.json snapshots/abi snapshots/storageLayout "$tmp/"
-  restore() {
-    rm -rf snapshots/abi snapshots/storageLayout
-    cp -R "$tmp/semver-lock.json" "$tmp/abi" "$tmp/storageLayout" snapshots/
-    rm -rf "$tmp"
-  }
-  trap restore EXIT
-  just snapshots-no-build
+  trap 'rm -rf "$tmp"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  just snapshots-abi-storage-no-build -out "$tmp"
+  just semver-lock-no-build -out "$tmp/semver-lock.json"
   rc=0
-  diff -u "$tmp/semver-lock.json" snapshots/semver-lock.json || rc=1
-  diff -ru "$tmp/abi" snapshots/abi || rc=1
-  diff -ru "$tmp/storageLayout" snapshots/storageLayout || rc=1
+  diff -u snapshots/semver-lock.json "$tmp/semver-lock.json" || rc=1
+  diff -ru snapshots/abi "$tmp/abi" || rc=1
+  diff -ru snapshots/storageLayout "$tmp/storageLayout" || rc=1
   if [ "$rc" -ne 0 ]; then
     echo "Snapshots are out of date. Run 'just snapshots' and commit the changes." >&2
     exit 1
@@ -248,7 +248,7 @@ snapshots-check-no-build:
 
 # Checks that snapshots match regenerated output.
 snapshots-check:
-  forge build --force --skip "/**/test/**" --skip "/**/scripts/**"
+  just build-source --force
   just snapshots-check-no-build
 
 # Checks interface correctness without building.
@@ -285,12 +285,12 @@ validate-spacers: build validate-spacers-no-build
 # Runs all checks.
 check:
   just lint-check
+  go test ./...
+  just snapshots-check
+  just size-check
+  just validate-spacers-no-build
   just forge-build
   just interfaces-check-no-build
-  just size-check
-  just snapshots-check
-  just validate-spacers-no-build
-  go test ./...
 
 ########################################################
 #                      DEV TOOLS                       #
@@ -311,9 +311,21 @@ pre-pr *ARGS:
       just clean
   fi
 
-  # Create temp directory for build cache if it doesn't exist.
+  # Create temp directory for build cache.
   TEMP_BUILD_DIR=$(mktemp -d)
-  trap '[ -d "$TEMP_BUILD_DIR" ] && rm -rf "$TEMP_BUILD_DIR"' EXIT INT
+  backed_up=0
+  cleanup() {
+    if [ "$backed_up" -eq 1 ] && [ -d "$TEMP_BUILD_DIR" ]; then
+      rm -rf artifacts forge-artifacts cache
+      if [ -d "$TEMP_BUILD_DIR/artifacts" ]; then cp -r "$TEMP_BUILD_DIR/artifacts" ./; fi
+      if [ -d "$TEMP_BUILD_DIR/forge-artifacts" ]; then cp -r "$TEMP_BUILD_DIR/forge-artifacts" ./; fi
+      if [ -d "$TEMP_BUILD_DIR/cache" ]; then cp -r "$TEMP_BUILD_DIR/cache" ./; fi
+    fi
+    rm -rf "$TEMP_BUILD_DIR"
+  }
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   just build-dev
 
@@ -327,22 +339,10 @@ pre-pr *ARGS:
   if [ -d artifacts ]; then cp -r artifacts "$TEMP_BUILD_DIR/"; fi
   if [ -d forge-artifacts ]; then cp -r forge-artifacts "$TEMP_BUILD_DIR/"; fi
   if [ -d cache ]; then cp -r cache "$TEMP_BUILD_DIR/"; fi
-
-  # Clean forge-artifacts and cache so production checks start fresh with the
-  # default profile. Without this, stale lite-profile or deleted-contract artifacts
-  # can survive incremental compilation and produce incorrect snapshots.
-  rm -rf forge-artifacts cache
+  backed_up=1
 
   just lint
   just check
-
-  # Restore build artifacts after running checks.
-  if [ -d "$TEMP_BUILD_DIR" ]; then
-    rm -rf artifacts forge-artifacts cache
-    if [ -d "$TEMP_BUILD_DIR/artifacts" ]; then cp -r "$TEMP_BUILD_DIR/artifacts" ./; fi
-    if [ -d "$TEMP_BUILD_DIR/forge-artifacts" ]; then cp -r "$TEMP_BUILD_DIR/forge-artifacts" ./; fi
-    if [ -d "$TEMP_BUILD_DIR/cache" ]; then cp -r "$TEMP_BUILD_DIR/cache" ./; fi
-  fi
 
 twrap:
     #!/usr/bin/env sh
