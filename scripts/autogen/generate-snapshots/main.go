@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,9 +24,12 @@ func main() {
 
 func run(args []string) error {
 	fs := flag.NewFlagSet("generate-snapshots", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
 	outDir := fs.String("out", defaultOutDir, "output directory for abi and storageLayout snapshots")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			fs.SetOutput(os.Stderr)
+			fs.Usage()
 			return nil
 		}
 		return err

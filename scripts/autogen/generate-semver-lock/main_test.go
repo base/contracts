@@ -17,7 +17,54 @@ func repoRoot(t *testing.T) string {
 	return root
 }
 
+func requireJust(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("just"); err != nil {
+		if os.Getenv("CI") != "" {
+			require.NoError(t, err, "just must be installed in CI")
+		}
+		t.Skip("just not found in PATH")
+	}
+}
+
+func writeSampleFixture(t *testing.T, dir string) {
+	t.Helper()
+	srcPath := filepath.Join(dir, "src", "Sample.sol")
+	require.NoError(t, os.MkdirAll(filepath.Dir(srcPath), os.ModePerm))
+	require.NoError(t, os.WriteFile(srcPath, []byte("contract Sample {}\n"), 0o644))
+
+	artifactPath := filepath.Join(dir, "forge-artifacts", "Sample.sol", "Sample.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(artifactPath), os.ModePerm))
+	artifact := `{
+		"bytecode": {"object": "0x6000"},
+		"metadata": {"settings": {"compilationTarget": {"src/Sample.sol": "Sample"}}},
+		"ast": {
+			"nodes": [{
+				"nodeType": "ContractDefinition",
+				"name": "Sample",
+				"nodes": [{
+					"nodeType": "FunctionDefinition",
+					"name": "version",
+					"documentation": {"text": "@custom:semver 1.0.0"}
+				}]
+			}]
+		}
+	}`
+	require.NoError(t, os.WriteFile(artifactPath, []byte(artifact), 0o644))
+}
+
+func setupJustWorkDir(t *testing.T, root string) string {
+	t.Helper()
+	workDir := t.TempDir()
+	for _, entry := range []string{"go.mod", "go.sum", "scripts"} {
+		require.NoError(t, os.Symlink(filepath.Join(root, entry), filepath.Join(workDir, entry)))
+	}
+	writeSampleFixture(t, workDir)
+	return workDir
+}
+
 func Test_justSemverLock_preservesWhitespaceOutPath(t *testing.T) {
+	requireJust(t)
 	base := t.TempDir()
 
 	// Place a sentinel file at the truncated prefix path that unquoted word splitting targets.
@@ -26,10 +73,11 @@ func Test_justSemverLock_preservesWhitespaceOutPath(t *testing.T) {
 
 	outFile := filepath.Join(base, "review temp", "semver-lock.json")
 	root := repoRoot(t)
+	workDir := setupJustWorkDir(t, root)
 	cmd := exec.Command(
 		"just",
 		"--justfile", filepath.Join(root, "justfile"),
-		"--working-directory", root,
+		"--working-directory", workDir,
 		"semver-lock-no-build", "-out", outFile,
 	)
 	out, err := cmd.CombinedOutput()
@@ -40,11 +88,12 @@ func Test_justSemverLock_preservesWhitespaceOutPath(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "keep-sentinel", string(gotSentinel))
 
-	// Output file must be written at the full whitespace-bearing path as valid JSON.
+	// Output file must be written at the full whitespace-bearing path with the fixture entry.
 	data, err := os.ReadFile(outFile)
 	require.NoError(t, err)
 	var parsed map[string]SemverLockOutput
 	require.NoError(t, json.Unmarshal(data, &parsed))
+	require.Contains(t, parsed, "src/Sample.sol:Sample")
 }
 
 func Test_run_rejectsInvalidArgs(t *testing.T) {
@@ -65,6 +114,7 @@ func Test_run_rejectsInvalidArgs(t *testing.T) {
 		{name: "whitespace out", args: []string{"-out", "   "}},
 		{name: "positional arg", args: []string{"."}},
 		{name: "trailing positional arg", args: []string{"-out", explicitLock, "extra"}},
+		{name: "unknown flag", args: []string{"-unknown"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -86,28 +136,7 @@ func Test_run_writesSemverLockToWhitespaceOutPath(t *testing.T) {
 	tmp := t.TempDir()
 	t.Chdir(tmp)
 
-	srcPath := filepath.Join(tmp, "src", "Sample.sol")
-	require.NoError(t, os.MkdirAll(filepath.Dir(srcPath), os.ModePerm))
-	require.NoError(t, os.WriteFile(srcPath, []byte("contract Sample {}\n"), 0o644))
-
-	artifactPath := filepath.Join(tmp, "forge-artifacts", "Sample.sol", "Sample.json")
-	require.NoError(t, os.MkdirAll(filepath.Dir(artifactPath), os.ModePerm))
-	artifact := `{
-		"bytecode": {"object": "0x6000"},
-		"metadata": {"settings": {"compilationTarget": {"src/Sample.sol": "Sample"}}},
-		"ast": {
-			"nodes": [{
-				"nodeType": "ContractDefinition",
-				"name": "Sample",
-				"nodes": [{
-					"nodeType": "FunctionDefinition",
-					"name": "version",
-					"documentation": {"text": "@custom:semver 1.0.0"}
-				}]
-			}]
-		}
-	}`
-	require.NoError(t, os.WriteFile(artifactPath, []byte(artifact), 0o644))
+	writeSampleFixture(t, tmp)
 
 	outFile := filepath.Join(tmp, "out dir with spaces", "semver-lock.json")
 	require.NoError(t, run([]string{"-out", outFile}))

@@ -319,9 +319,9 @@ pre-pr *ARGS:
   cleanup() {
     if [ "$backed_up" -eq 1 ] && [ -d "$TEMP_BUILD_DIR" ]; then
       rm -rf artifacts forge-artifacts cache
-      if [ -d "$TEMP_BUILD_DIR/artifacts" ]; then cp -r "$TEMP_BUILD_DIR/artifacts" ./; fi
-      if [ -d "$TEMP_BUILD_DIR/forge-artifacts" ]; then cp -r "$TEMP_BUILD_DIR/forge-artifacts" ./; fi
-      if [ -d "$TEMP_BUILD_DIR/cache" ]; then cp -r "$TEMP_BUILD_DIR/cache" ./; fi
+      if [ -d "$TEMP_BUILD_DIR/artifacts" ]; then mv "$TEMP_BUILD_DIR/artifacts" ./; fi
+      if [ -d "$TEMP_BUILD_DIR/forge-artifacts" ]; then mv "$TEMP_BUILD_DIR/forge-artifacts" ./; fi
+      if [ -d "$TEMP_BUILD_DIR/cache" ]; then mv "$TEMP_BUILD_DIR/cache" ./; fi
     fi
     rm -rf "$TEMP_BUILD_DIR"
   }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,9 +37,12 @@ func main() {
 
 func run(args []string) error {
 	fs := flag.NewFlagSet("generate-semver-lock", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
 	outFile := fs.String("out", defaultSemverLockFile, "output path for semver lock file")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			fs.SetOutput(os.Stderr)
+			fs.Usage()
 			return nil
 		}
 		return err
