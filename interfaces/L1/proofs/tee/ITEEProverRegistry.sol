@@ -3,9 +3,10 @@ pragma solidity ^0.8.0;
 
 import { IDisputeGameFactory } from "interfaces/L1/proofs/IDisputeGameFactory.sol";
 import { INitroValidator } from "interfaces/L1/proofs/tee/INitroValidator.sol";
+import { IProxyAdminOwnedBase } from "interfaces/L1/IProxyAdminOwnedBase.sol";
 import { GameType } from "src/libraries/bridge/Types.sol";
 
-interface ITEEProverRegistry {
+interface ITEEProverRegistry is IProxyAdminOwnedBase {
     event SignerRegistered(address indexed signer);
     event SignerDeregistered(address indexed signer);
     event ProposerSet(address indexed proposer, bool isValid);
