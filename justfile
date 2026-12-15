@@ -195,8 +195,9 @@ genesis:
 ########################################################
 
 # Generates ABI and storage layout snapshots for contracts without building.
+[positional-arguments]
 snapshots-abi-storage-no-build *ARGS:
-  go run ./scripts/autogen/generate-snapshots {{ARGS}}
+  go run ./scripts/autogen/generate-snapshots "$@"
 
 # Generates ABI and storage layout snapshots for contracts.
 # Uses --force to ensure artifacts reflect the current profile regardless of cache state.
@@ -205,8 +206,9 @@ snapshots-abi-storage:
   just snapshots-abi-storage-no-build
 
 # Updates the snapshots/semver-lock.json file without building contracts.
+[positional-arguments]
 semver-lock-no-build *ARGS:
-  go run ./scripts/autogen/generate-semver-lock {{ARGS}}
+  go run ./scripts/autogen/generate-semver-lock "$@"
 
 # Updates the snapshots/semver-lock.json file.
 # Uses --force to ensure artifacts reflect the current profile regardless of cache state.

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -27,8 +28,27 @@ type SemverLockResult struct {
 }
 
 func main() {
-	outFile := flag.String("out", defaultSemverLockFile, "output path for semver lock file")
-	flag.Parse()
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	fs := flag.NewFlagSet("generate-semver-lock", flag.ContinueOnError)
+	outFile := fs.String("out", defaultSemverLockFile, "output path for semver lock file")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected positional arguments: %v", fs.Args())
+	}
+	if strings.TrimSpace(*outFile) == "" {
+		return errors.New("-out must not be empty")
+	}
 
 	results, err := common.ProcessFilesGlob(
 		[]string{"forge-artifacts/**/*.json"},
@@ -36,8 +56,7 @@ func main() {
 		processFile,
 	)
 	if err != nil {
-		fmt.Printf("Failed to generate semver lock: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to generate semver lock: %w", err)
 	}
 
 	output := make(map[string]SemverLockOutput)
@@ -49,15 +68,14 @@ func main() {
 	}
 
 	if err := os.MkdirAll(filepath.Dir(*outFile), os.ModePerm); err != nil {
-		fmt.Printf("Failed to create output directory: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to create output directory: %w", err)
 	}
 	if err := common.WriteJSON(output, *outFile); err != nil {
-		fmt.Printf("Failed to write semver lock file: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to write semver lock file: %w", err)
 	}
 
 	fmt.Printf("Wrote semver lock file to \"%s\".\n", *outFile)
+	return nil
 }
 
 func processFile(file string) (*SemverLockResult, []error) {
