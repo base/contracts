@@ -2,6 +2,8 @@
 pragma solidity 0.8.15;
 
 import { Proxy } from "src/universal/Proxy.sol";
+import { ProxyAdmin } from "src/universal/ProxyAdmin.sol";
+import { IProxyAdminOwnedBase } from "interfaces/L1/IProxyAdminOwnedBase.sol";
 
 import { BalanceTracker } from "src/L1/BalanceTracker.sol";
 
@@ -33,9 +35,10 @@ contract BalanceTrackerTest is Test {
 
     function setUp() public {
         BalanceTracker balanceTrackerImplementation = new BalanceTracker(PROFIT_WALLET);
-        Proxy balanceTrackerProxy = new Proxy(PROXY_ADMIN_OWNER);
+        ProxyAdmin proxyAdmin = new ProxyAdmin(PROXY_ADMIN_OWNER);
+        Proxy balanceTrackerProxy = new Proxy(address(proxyAdmin));
         vm.prank(PROXY_ADMIN_OWNER);
-        balanceTrackerProxy.upgradeTo(address(balanceTrackerImplementation));
+        proxyAdmin.upgrade(payable(address(balanceTrackerProxy)), address(balanceTrackerImplementation));
         balanceTracker = BalanceTracker(payable(address(balanceTrackerProxy)));
     }
 
@@ -51,8 +54,19 @@ contract BalanceTrackerTest is Test {
         assertEq(tracker.PROFIT_WALLET(), PROFIT_WALLET);
     }
 
+    function testFuzz_initializer_notProxyAdminOrProxyAdminOwner_reverts(address _caller) external {
+        vm.assume(
+            _caller != address(balanceTracker.proxyAdmin()) && _caller != PROXY_ADMIN_OWNER && _caller != address(0)
+        );
+
+        vm.prank(_caller);
+        vm.expectRevert(IProxyAdminOwnedBase.ProxyAdminOwnedBase_NotProxyAdminOrProxyAdminOwner.selector);
+        balanceTracker.initialize(systemAddresses, targetBalances);
+    }
+
     function test_initializer_fail_systemAddresses_zeroLength() external {
         delete systemAddresses;
+        vm.prank(PROXY_ADMIN_OWNER);
         vm.expectRevert("BalanceTracker: systemAddresses cannot have a length of zero");
         balanceTracker.initialize(systemAddresses, targetBalances);
     }
@@ -61,6 +75,7 @@ contract BalanceTrackerTest is Test {
         address payable[] memory oversizedSystemAddresses = new address payable[](MAX_SYSTEM_ADDRESS_COUNT + 1);
         uint256[] memory oversizedTargetBalances = new uint256[](MAX_SYSTEM_ADDRESS_COUNT + 1);
 
+        vm.prank(PROXY_ADMIN_OWNER);
         vm.expectRevert("BalanceTracker: systemAddresses cannot have a length greater than 20");
         balanceTracker.initialize(oversizedSystemAddresses, oversizedTargetBalances);
     }
@@ -68,6 +83,7 @@ contract BalanceTrackerTest is Test {
     function test_initializer_fail_systemAddresses_lengthNotEqualToTargetBalancesLength() external {
         systemAddresses.push(payable(address(0)));
 
+        vm.prank(PROXY_ADMIN_OWNER);
         vm.expectRevert("BalanceTracker: systemAddresses and targetBalances length must be equal");
         balanceTracker.initialize(systemAddresses, targetBalances);
     }
@@ -75,6 +91,7 @@ contract BalanceTrackerTest is Test {
     function test_initializer_fail_systemAddresses_containsZeroAddress() external {
         systemAddresses[1] = payable(address(0));
 
+        vm.prank(PROXY_ADMIN_OWNER);
         vm.expectRevert("BalanceTracker: systemAddresses cannot contain address(0)");
         balanceTracker.initialize(systemAddresses, targetBalances);
     }
@@ -82,11 +99,13 @@ contract BalanceTrackerTest is Test {
     function test_initializer_fail_targetBalances_containsZero() external {
         targetBalances[1] = 0;
 
+        vm.prank(PROXY_ADMIN_OWNER);
         vm.expectRevert("BalanceTracker: targetBalances cannot contain 0 target");
         balanceTracker.initialize(systemAddresses, targetBalances);
     }
 
     function test_initializer_success() external {
+        vm.prank(PROXY_ADMIN_OWNER);
         balanceTracker.initialize(systemAddresses, targetBalances);
 
         assertEq(balanceTracker.systemAddresses(0), systemAddresses[0]);
@@ -100,6 +119,7 @@ contract BalanceTrackerTest is Test {
         uint256 expectedProfitWalletBalance = INITIAL_BALANCE_TRACKER_BALANCE - L2_OUTPUT_PROPOSER_TARGET_BALANCE;
         address payable reentrancySystemAddress = payable(address(new ReenterProcessFees()));
         systemAddresses[0] = reentrancySystemAddress;
+        vm.prank(PROXY_ADMIN_OWNER);
         balanceTracker.initialize(systemAddresses, targetBalances);
 
         _expectProcessedFunds(reentrancySystemAddress, false, BATCH_SENDER_TARGET_BALANCE, BATCH_SENDER_TARGET_BALANCE);
@@ -122,6 +142,7 @@ contract BalanceTrackerTest is Test {
     function test_processFees_success_continuesWhenSystemAddressReverts() external {
         vm.deal(address(balanceTracker), INITIAL_BALANCE_TRACKER_BALANCE);
         uint256 expectedProfitWalletBalance = INITIAL_BALANCE_TRACKER_BALANCE - L2_OUTPUT_PROPOSER_TARGET_BALANCE;
+        vm.prank(PROXY_ADMIN_OWNER);
         balanceTracker.initialize(systemAddresses, targetBalances);
         vm.mockCallRevert(BATCH_SENDER, bytes(""), abi.encode("revert message"));
         _expectProcessedFunds(BATCH_SENDER, false, BATCH_SENDER_TARGET_BALANCE, BATCH_SENDER_TARGET_BALANCE);
@@ -139,6 +160,7 @@ contract BalanceTrackerTest is Test {
         vm.deal(address(balanceTracker), INITIAL_BALANCE_TRACKER_BALANCE);
         uint256 expectedProfitWalletBalance =
             INITIAL_BALANCE_TRACKER_BALANCE - BATCH_SENDER_TARGET_BALANCE - L2_OUTPUT_PROPOSER_TARGET_BALANCE;
+        vm.prank(PROXY_ADMIN_OWNER);
         balanceTracker.initialize(systemAddresses, targetBalances);
         _expectProcessedFunds(BATCH_SENDER, true, BATCH_SENDER_TARGET_BALANCE, BATCH_SENDER_TARGET_BALANCE);
         _expectProcessedFunds(
@@ -152,6 +174,7 @@ contract BalanceTrackerTest is Test {
     }
 
     function test_processFees_success_noFunds() external {
+        vm.prank(PROXY_ADMIN_OWNER);
         balanceTracker.initialize(systemAddresses, targetBalances);
         _expectProcessedFunds(BATCH_SENDER, true, BATCH_SENDER_TARGET_BALANCE, 0);
         _expectProcessedFunds(L2_OUTPUT_PROPOSER, true, L2_OUTPUT_PROPOSER_TARGET_BALANCE, 0);
@@ -165,6 +188,7 @@ contract BalanceTrackerTest is Test {
     function test_processFees_success_partialFunds() external {
         uint256 partialBalanceTrackerBalance = INITIAL_BALANCE_TRACKER_BALANCE / 3;
         vm.deal(address(balanceTracker), partialBalanceTrackerBalance);
+        vm.prank(PROXY_ADMIN_OWNER);
         balanceTracker.initialize(systemAddresses, targetBalances);
         _expectProcessedFunds(BATCH_SENDER, true, BATCH_SENDER_TARGET_BALANCE, partialBalanceTrackerBalance);
         _expectProcessedFunds(L2_OUTPUT_PROPOSER, true, L2_OUTPUT_PROPOSER_TARGET_BALANCE, 0);
@@ -179,6 +203,7 @@ contract BalanceTrackerTest is Test {
         vm.deal(address(balanceTracker), INITIAL_BALANCE_TRACKER_BALANCE);
         vm.deal(BATCH_SENDER, BATCH_SENDER_TARGET_BALANCE);
         vm.deal(L2_OUTPUT_PROPOSER, L2_OUTPUT_PROPOSER_TARGET_BALANCE);
+        vm.prank(PROXY_ADMIN_OWNER);
         balanceTracker.initialize(systemAddresses, targetBalances);
         _expectProcessedFunds(BATCH_SENDER, false, 0, 0);
         _expectProcessedFunds(L2_OUTPUT_PROPOSER, false, 0, 0);
@@ -199,6 +224,7 @@ contract BalanceTrackerTest is Test {
             maxSystemAddresses[i] = payable(vm.addr(i + 100));
             maxTargetBalances[i] = L2_OUTPUT_PROPOSER_TARGET_BALANCE;
         }
+        vm.prank(PROXY_ADMIN_OWNER);
         balanceTracker.initialize(maxSystemAddresses, maxTargetBalances);
 
         balanceTracker.processFees();

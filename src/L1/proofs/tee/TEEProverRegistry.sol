@@ -8,6 +8,7 @@ import { IDisputeGameFactory } from "interfaces/L1/proofs/IDisputeGameFactory.so
 import { INitroValidator } from "interfaces/L1/proofs/tee/INitroValidator.sol";
 import { ISemver } from "interfaces/universal/ISemver.sol";
 import { OwnableManagedUpgradeable } from "src/universal/OwnableManagedUpgradeable.sol";
+import { ProxyAdminOwnedBase } from "src/universal/ProxyAdminOwnedBase.sol";
 import { GameType } from "src/libraries/bridge/Types.sol";
 
 /// @title TEEProverRegistry
@@ -19,7 +20,7 @@ import { GameType } from "src/libraries/bridge/Types.sol";
 ///      time in TEEVerifier, which checks signerImageHash against the AggregateVerifier's
 ///      TEE_IMAGE_HASH.
 /// @custom:proxied true
-contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
+contract TEEProverRegistry is OwnableManagedUpgradeable, ProxyAdminOwnedBase, ISemver {
     using CborDecode for bytes;
     using EnumerableSetLib for EnumerableSetLib.AddressSet;
     using LibCborElement for CborElement;
@@ -229,6 +230,7 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
         public
         initializer
     {
+        _assertOnlyProxyAdminOrProxyAdminOwner();
         __OwnableManaged_init();
         transferOwnership(initialOwner);
         transferManagement(initialManager);

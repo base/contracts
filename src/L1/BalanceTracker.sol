@@ -5,11 +5,12 @@ import {
     ReentrancyGuardUpgradeable
 } from "lib/openzeppelin-contracts-upgradeable/contracts/security/ReentrancyGuardUpgradeable.sol";
 import { SafeCall } from "src/libraries/SafeCall.sol";
+import { ProxyAdminOwnedBase } from "src/universal/ProxyAdminOwnedBase.sol";
 
 /// @title BalanceTracker
 ///
 /// @notice Funds system addresses and sends the remaining profits to the profit wallet.
-contract BalanceTracker is ReentrancyGuardUpgradeable {
+contract BalanceTracker is ProxyAdminOwnedBase, ReentrancyGuardUpgradeable {
     //////////////////////////////////////////////////////////////////////////////////////
     ///                                   Constants                                    ///
     //////////////////////////////////////////////////////////////////////////////////////
@@ -97,6 +98,7 @@ contract BalanceTracker is ReentrancyGuardUpgradeable {
         external
         reinitializer(3)
     {
+        _assertOnlyProxyAdminOrProxyAdminOwner();
         uint256 systemAddressesLength = systemAddresses_.length;
         require(systemAddressesLength > 0, "BalanceTracker: systemAddresses cannot have a length of zero");
         require(
