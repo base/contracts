@@ -27,19 +27,19 @@ For branches, release candidates, and publishing, see the [release process](docs
 [![GitHub pull requests by-label](https://img.shields.io/github/issues-pr-raw/base-org/contracts)](https://github.com/base/contracts/pulls)
 [![GitHub Issues](https://img.shields.io/github/issues-raw/base-org/contracts.svg)](https://github.com/base/contracts/issues)
 
-### Fixing semver-lock CI failures
+### Fixing snapshot CI failures
 
-If the `semver-lock` CI check fails, regenerate locally and commit:
+If the `Validate snapshots` CI check fails (covering `snapshots/semver-lock.json`, `snapshots/abi`, and `snapshots/storageLayout`), regenerate locally and commit:
 
 ```bash
-just semver-lock
+just snapshots
 ```
 
-If CI still rejects it (Foundry version mismatch), update your local Foundry first:
+If CI still rejects it (Foundry version mismatch), align your local Foundry version first (`.mise.toml` pins the CI version):
 
 ```bash
-foundryup
-just semver-lock
+mise install
+just snapshots
 ```
 
 ### setup and testing

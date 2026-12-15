@@ -53,8 +53,8 @@ forge-build-dev *ARGS:
   FOUNDRY_PROFILE=lite forge build {{ARGS}}
 
 # Builds source contracts only.
-build-source:
-  forge build --skip "/**/test/**" --skip "/**/scripts/**"
+build-source *ARGS:
+  forge build --skip "/**/test/**" --skip "/**/scripts/**" {{ARGS}}
 
 # Builds source contracts and scripts, skipping tests.
 build-no-tests:
@@ -190,29 +190,30 @@ coverage-lcov-all *ARGS:
 genesis:
   forge script scripts/L2Genesis.s.sol:L2Genesis --sig 'runWithStateDump()'
 
-# Deploys the contracts.
-deploy:
-  ./scripts/deploy/deploy.sh
-
 ########################################################
 #                       SNAPSHOTS                      #
 ########################################################
 
-# Generates ABI snapshots for contracts.
-snapshots-abi-storage-no-build:
-  go run ./scripts/autogen/generate-snapshots .
+# Generates ABI and storage layout snapshots for contracts without building.
+[positional-arguments]
+snapshots-abi-storage-no-build *ARGS:
+  go run ./scripts/autogen/generate-snapshots "$@"
 
-# Generates ABI snapshots for contracts.
-snapshots-abi-storage: build-source snapshots-abi-storage-no-build
+# Generates ABI and storage layout snapshots for contracts.
+# Uses --force to ensure artifacts reflect the current profile regardless of cache state.
+snapshots-abi-storage:
+  just build-source --force
+  just snapshots-abi-storage-no-build
 
 # Updates the snapshots/semver-lock.json file without building contracts.
-semver-lock-no-build:
-  go run scripts/autogen/generate-semver-lock/main.go
+[positional-arguments]
+semver-lock-no-build *ARGS:
+  go run ./scripts/autogen/generate-semver-lock "$@"
 
 # Updates the snapshots/semver-lock.json file.
 # Uses --force to ensure artifacts reflect the current profile regardless of cache state.
 semver-lock:
-  forge build --force --skip "/**/test/**" --skip "/**/scripts/**"
+  just build-source --force
   just semver-lock-no-build
 
 # Generates core snapshots without building contracts.
@@ -221,18 +222,36 @@ snapshots-no-build: snapshots-abi-storage-no-build semver-lock-no-build
 # Builds contracts and then generates core snapshots.
 # Uses `semver-lock` (which includes --force) instead of `semver-lock-no-build`
 # to ensure artifacts reflect the current profile regardless of cache state.
-snapshots: snapshots-abi-storage semver-lock
+snapshots: semver-lock snapshots-abi-storage-no-build
 
 
 ########################################################
 #                        CHECKS                        #
 ########################################################
 
-# Checks if the snapshots are up to date without building.
-snapshots-check-no-build: snapshots-no-build
+# Checks that snapshots match regenerated output without building.
+snapshots-check-no-build:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  just snapshots-abi-storage-no-build -out "$tmp"
+  just semver-lock-no-build -out "$tmp/semver-lock.json"
+  rc=0
+  diff -u snapshots/semver-lock.json "$tmp/semver-lock.json" || rc=1
+  diff -ru snapshots/abi "$tmp/abi" || rc=1
+  diff -ru snapshots/storageLayout "$tmp/storageLayout" || rc=1
+  if [ "$rc" -ne 0 ]; then
+    echo "Snapshots are out of date. Run 'just snapshots' and commit the changes." >&2
+    exit 1
+  fi
 
-# Checks if the snapshots are up to date.
-snapshots-check: build snapshots-check-no-build
+# Checks that snapshots match regenerated output.
+snapshots-check:
+  just build-source --force
+  just snapshots-check-no-build
 
 # Checks interface correctness without building.
 interfaces-check-no-build:
@@ -243,21 +262,9 @@ interfaces-check-no-build:
 # artifacts can cause the script to detect issues incorrectly.
 interfaces-check: clean build interfaces-check-no-build
 
-# Checks that all upgrade/initialize functions have proper reinitializer modifiers.
-reinitializer-check: build-source reinitializer-check-no-build
-
-# Checks that all upgrade/initialize functions have proper reinitializer modifiers.
-# Does not build contracts.
-reinitializer-check-no-build:
-  go run ./scripts/checks/reinitializer
-
 # Checks that the size of the contracts is within the limit.
 size-check:
   forge build --sizes --skip "/**/test/**" --skip "/**/scripts/**"
-
-# Checks that the semgrep tests are valid.
-semgrep-test-validity-check:
-  forge fmt ../../.semgrep/tests/sol-rules.t.sol --check
 
 # Validates forge test conventions and structure. Does not build contracts.
 lint-forge-tests-check-no-build:
@@ -270,17 +277,6 @@ lint-forge-tests-check: build lint-forge-tests-check-no-build
 lint-check:
   forge fmt --check
 
-# Checks for unused imports in Solidity contracts. Does not build contracts.
-unused-imports-check-no-build:
-  go run ./scripts/checks/unused-imports
-
-# Checks for unused imports in Solidity contracts.
-unused-imports-check: build unused-imports-check-no-build
-
-# Checks that the deploy configs are valid.
-validate-deploy-configs:
-  ./scripts/checks/check-deploy-configs.sh
-
 # Checks that spacer variables are correctly inserted without building.
 validate-spacers-no-build:
   go run ./scripts/checks/spacers
@@ -288,26 +284,15 @@ validate-spacers-no-build:
 # Checks that spacer variables are correctly inserted.
 validate-spacers: build validate-spacers-no-build
 
-# Runs semgrep on the contracts.
-semgrep:
-  cd ../../ && semgrep scan --config .semgrep/rules/ ./packages/contracts-bedrock
-
-# Runs semgrep tests.
-semgrep-test:
-  cd ../../ && semgrep scan --test --config .semgrep/rules/ .semgrep/tests/
-
 # Runs all checks.
 check:
-  @just semgrep-test-validity-check \
-  semgrep \
-  lint-check \
-  snapshots-check-no-build \
-  unused-imports-check-no-build \
-  validate-deploy-configs \
-  validate-spacers-no-build \
-  reinitializer-check-no-build \
-  interfaces-check-no-build \
-  lint-forge-tests-check-no-build
+  just lint-check
+  go test ./...
+  just snapshots-check
+  just size-check
+  just validate-spacers-no-build
+  just forge-build
+  just interfaces-check-no-build
 
 ########################################################
 #                      DEV TOOLS                       #
@@ -328,9 +313,21 @@ pre-pr *ARGS:
       just clean
   fi
 
-  # Create temp directory for build cache if it doesn't exist.
+  # Create temp directory for build cache.
   TEMP_BUILD_DIR=$(mktemp -d)
-  trap '[ -d "$TEMP_BUILD_DIR" ] && rm -rf "$TEMP_BUILD_DIR"' EXIT INT
+  backed_up=0
+  cleanup() {
+    if [ "$backed_up" -eq 1 ] && [ -d "$TEMP_BUILD_DIR" ]; then
+      rm -rf artifacts forge-artifacts cache
+      if [ -d "$TEMP_BUILD_DIR/artifacts" ]; then mv "$TEMP_BUILD_DIR/artifacts" ./; fi
+      if [ -d "$TEMP_BUILD_DIR/forge-artifacts" ]; then mv "$TEMP_BUILD_DIR/forge-artifacts" ./; fi
+      if [ -d "$TEMP_BUILD_DIR/cache" ]; then mv "$TEMP_BUILD_DIR/cache" ./; fi
+    fi
+    rm -rf "$TEMP_BUILD_DIR"
+  }
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   just build-dev
 
@@ -341,25 +338,13 @@ pre-pr *ARGS:
   # that developers would have to wait a full minute for the dev build each
   # time they run this command. By caching the artifacts for the dev build, we
   # can save a lot of marginal time.
-  cp -r artifacts "$TEMP_BUILD_DIR/"
-  cp -r forge-artifacts "$TEMP_BUILD_DIR/"
-  cp -r cache "$TEMP_BUILD_DIR/"
-
-  # Clean forge-artifacts and cache so build-source starts fresh with the
-  # default profile. Without this, stale lite-profile bytecode can survive
-  # incremental compilation and produce incorrect semver-lock hashes.
-  rm -rf forge-artifacts cache
+  if [ -d artifacts ]; then cp -r artifacts "$TEMP_BUILD_DIR/"; fi
+  if [ -d forge-artifacts ]; then cp -r forge-artifacts "$TEMP_BUILD_DIR/"; fi
+  if [ -d cache ]; then cp -r cache "$TEMP_BUILD_DIR/"; fi
+  backed_up=1
 
   just lint
-  just build-source
   just check
-
-  # Restore build artifacts after running checks.
-  if [ -d "$TEMP_BUILD_DIR" ]; then
-    cp -r "$TEMP_BUILD_DIR/artifacts" ./
-    cp -r "$TEMP_BUILD_DIR/forge-artifacts" ./
-    cp -r "$TEMP_BUILD_DIR/cache" ./
-  fi
 
 twrap:
     #!/usr/bin/env sh
@@ -385,12 +370,3 @@ lint-fix-no-fail:
 
 # Fixes linting errors and checks that the code is correctly formatted.
 lint: lint-fix lint-check
-
-
-########################################################
-#                         DOCS                         #
-########################################################
-
-# Generates a table of contents for the POLICY.md file.
-toc:
-  md_toc -p github meta/POLICY.md

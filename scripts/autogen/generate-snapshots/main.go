@@ -1,7 +1,10 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,32 +13,57 @@ import (
 	"github.com/ethereum-optimism/optimism/op-chain-ops/solc"
 )
 
-const (
-	storageLayoutDir = "snapshots/storageLayout"
-	abiDir           = "snapshots/abi"
-)
+const defaultOutDir = "snapshots"
 
 func main() {
-	if err := resetDirectory(storageLayoutDir); err != nil {
-		fmt.Printf("Failed to reset storage layout directory: %v\n", err)
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
 	}
+}
+
+func run(args []string) error {
+	fs := flag.NewFlagSet("generate-snapshots", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	outDir := fs.String("out", defaultOutDir, "output directory for abi and storageLayout snapshots")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fs.SetOutput(os.Stderr)
+			fs.Usage()
+			return nil
+		}
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected positional arguments: %v", fs.Args())
+	}
+	if strings.TrimSpace(*outDir) == "" {
+		return errors.New("-out must not be empty")
+	}
+
+	storageLayoutDir := filepath.Join(*outDir, "storageLayout")
+	abiDir := filepath.Join(*outDir, "abi")
+
+	if err := resetDirectory(storageLayoutDir); err != nil {
+		return fmt.Errorf("failed to reset storage layout directory: %w", err)
+	}
 	if err := resetDirectory(abiDir); err != nil {
-		fmt.Printf("Failed to reset abi directory: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to reset abi directory: %w", err)
 	}
 
 	if _, err := common.ProcessFilesGlob(
 		[]string{"forge-artifacts/**/*.json"},
 		[]string{},
-		processFile,
+		func(file string) (common.Void, []error) {
+			return processFile(file, abiDir, storageLayoutDir)
+		},
 	); err != nil {
-		fmt.Printf("Failed to generate snapshots: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to generate snapshots: %w", err)
 	}
+	return nil
 }
 
-func processFile(file string) (common.Void, []error) {
+func processFile(file, abiDir, storageLayoutDir string) (common.Void, []error) {
 	artifact, err := common.ReadForgeArtifact(file)
 	if err != nil {
 		return common.Void{}, []error{err}

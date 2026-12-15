@@ -3,8 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/base/contracts/scripts/checks/common"
@@ -12,7 +16,7 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 )
 
-const semverLockFile = "snapshots/semver-lock.json"
+const defaultSemverLockFile = "snapshots/semver-lock.json"
 
 type SemverLockOutput struct {
 	InitCodeHash   string `json:"initCodeHash"`
@@ -25,14 +29,38 @@ type SemverLockResult struct {
 }
 
 func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	fs := flag.NewFlagSet("generate-semver-lock", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	outFile := fs.String("out", defaultSemverLockFile, "output path for semver lock file")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fs.SetOutput(os.Stderr)
+			fs.Usage()
+			return nil
+		}
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected positional arguments: %v", fs.Args())
+	}
+	if strings.TrimSpace(*outFile) == "" {
+		return errors.New("-out must not be empty")
+	}
+
 	results, err := common.ProcessFilesGlob(
 		[]string{"forge-artifacts/**/*.json"},
 		[]string{},
 		processFile,
 	)
 	if err != nil {
-		fmt.Printf("Failed to generate semver lock: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to generate semver lock: %w", err)
 	}
 
 	output := make(map[string]SemverLockOutput)
@@ -43,11 +71,15 @@ func main() {
 		output[result.ContractKey] = result.SemverLockOutput
 	}
 
-	if err := common.WriteJSON(output, semverLockFile); err != nil {
-		panic(err)
+	if err := os.MkdirAll(filepath.Dir(*outFile), os.ModePerm); err != nil {
+		return fmt.Errorf("failed to create output directory: %w", err)
+	}
+	if err := common.WriteJSON(output, *outFile); err != nil {
+		return fmt.Errorf("failed to write semver lock file: %w", err)
 	}
 
-	fmt.Printf("Wrote semver lock file to \"%s\".\n", semverLockFile)
+	fmt.Printf("Wrote semver lock file to \"%s\".\n", *outFile)
+	return nil
 }
 
 func processFile(file string) (*SemverLockResult, []error) {
