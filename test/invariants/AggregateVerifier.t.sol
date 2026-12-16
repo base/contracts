@@ -645,16 +645,12 @@ contract AggregateVerifier_Invariant_Harness {
                 GameStatus midStatus = game.resolve();
                 require(midStatus == GameStatus.IN_PROGRESS, "resolve: refutation must keep game IN_PROGRESS");
                 if (refutesTee && refutesZk) {
-                    // When both verifiers are nullified, accept refuting either (or both) without coupling to branch
-                    // order inside `_updateProofCount`.
-                    bool clearedTee = game.teeProver() == address(0);
-                    bool clearedZk = game.zkProver() == address(0);
-                    require(clearedTee || clearedZk, "resolve: refutation cleared neither nullified proof");
-                    if (clearedTee) model.teeProver = address(0);
-                    if (clearedZk) {
-                        model.zkProver = address(0);
-                        model.challengedIndexPlusOne = 0;
-                    }
+                    // When both verifiers are nullified, a single resolve() must refute both proofs.
+                    require(game.teeProver() == address(0), "resolve: dual refutation did not clear TEE proof");
+                    require(game.zkProver() == address(0), "resolve: dual refutation did not clear ZK proof");
+                    model.teeProver = address(0);
+                    model.zkProver = address(0);
+                    model.challengedIndexPlusOne = 0;
                 } else if (refutesTee) {
                     model.teeProver = address(0);
                 } else {
@@ -1420,7 +1416,9 @@ contract AggregateVerifier_Invariant_Test is CommonTest {
                 protocolVersions: protocolVersions,
                 genesisBlockNumber: deploy.cfg().l2GenesisBlockNumber(),
                 genesisTimestamp: genesisTimestamp,
-                blockTime: blockTime
+                blockTime: blockTime,
+                fastBlockUpgradeIndex: 13,
+                fastBlocksPerSecond: 5
             })
         );
 

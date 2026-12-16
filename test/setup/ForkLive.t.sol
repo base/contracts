@@ -31,7 +31,12 @@ contract ForkLive_Run_Test is CommonTest {
                 fastIntermediateBlockInterval: 100
             }),
             AggregateVerifier.ScheduleConfig({
-                protocolVersions: protocolVersions, genesisBlockNumber: 0, genesisTimestamp: 1, blockTime: 2
+                protocolVersions: protocolVersions,
+                genesisBlockNumber: 0,
+                genesisTimestamp: 1,
+                blockTime: 2,
+                fastBlockUpgradeIndex: 13,
+                fastBlocksPerSecond: 5
             })
         );
         vm.prank(disputeGameFactory.owner());
