@@ -20,15 +20,18 @@ import { GameStatus, GameType, Hash, Proposal } from "src/libraries/bridge/Types
 import { Timestamp, Claim } from "src/libraries/bridge/LibUDT.sol";
 
 // Solady
-import { Clone } from "lib/solady/src/utils/Clone.sol";
 import { FixedPointMathLib } from "lib/solady/src/utils/FixedPointMathLib.sol";
 import { ReentrancyGuard } from "lib/solady/src/utils/ReentrancyGuard.sol";
+
+import { AggregateVerifierArgs } from "src/L1/proofs/AggregateVerifierArgs.sol";
+import { BlockCadence } from "src/L1/proofs/BlockCadence.sol";
+import { L1OriginVerifier } from "src/L1/proofs/L1OriginVerifier.sol";
 
 import { IVerifier } from "interfaces/L1/proofs/IVerifier.sol";
 import { ISemver } from "interfaces/universal/ISemver.sol";
 import { IProtocolVersions } from "interfaces/L1/IProtocolVersions.sol";
 
-contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
+contract AggregateVerifier is AggregateVerifierArgs, ReentrancyGuard, ISemver {
     ////////////////////////////////////////////////////////////////
     //                         Enums                              //
     ////////////////////////////////////////////////////////////////
@@ -51,6 +54,8 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         uint256 genesisBlockNumber;
         uint64 genesisTimestamp;
         uint64 blockTime;
+        uint256 fastBlockUpgradeIndex;
+        uint256 fastBlocksPerSecond;
     }
 
     /// @notice Proposal block intervals for each side of the block-speedup activation.
@@ -86,18 +91,6 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     /// @notice The minimum number of proofs required to resolve the game.
     uint256 public constant PROOF_THRESHOLD = 1;
 
-    /// @notice The ProtocolVersions upgrade index at which L2 blocks switch to the fast cadence.
-    /// @dev    This is the one place the contract is tied to a specific hardfork: index 13 is Denim,
-    ///         which drops the L2 block time from 2s to 200ms. Everything downstream is expressed as
-    ///         slow-vs-fast blocks, so a later cadence change is a new index and new interval pair
-    ///         rather than new machinery.
-    /// @dev    Index 13 is one past the end of the current Base mainnet schedule, so `getSchedule()`
-    ///         returns a shorter array until Denim is registered. `_firstFastBlock()` treats that as
-    ///         unscheduled, which is the same state an index-in-range zero timestamp produces.
-    uint256 private constant FAST_BLOCK_UPGRADE_INDEX = 13;
-
-    /// @notice The number of whole fast-cadence L2 blocks produced per second.
-    uint256 private constant FAST_BLOCKS_PER_SECOND = 5;
     ////////////////////////////////////////////////////////////////
     //                         Immutables                         //
     ////////////////////////////////////////////////////////////////
@@ -140,6 +133,12 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     /// @notice The legacy number of seconds between consecutive L2 blocks.
     uint64 public immutable L2_BLOCK_TIME;
 
+    /// @notice The ProtocolVersions upgrade index at which L2 blocks switch to the fast cadence.
+    uint256 public immutable FAST_BLOCK_UPGRADE_INDEX;
+
+    /// @notice The number of whole fast-cadence L2 blocks produced per second.
+    uint256 public immutable FAST_BLOCKS_PER_SECOND;
+
     /// @notice The block interval between each proposal, for games starting on slow blocks.
     /// @dev    The parent's block number + SLOW_BLOCK_INTERVAL = this proposal's block number.
     uint256 public immutable SLOW_BLOCK_INTERVAL;
@@ -155,9 +154,6 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     /// @dev    FAST_BLOCK_INTERVAL must be divisible by FAST_INTERMEDIATE_BLOCK_INTERVAL, and their
     ///         ratio must equal the slow-block one.
     uint256 public immutable FAST_INTERMEDIATE_BLOCK_INTERVAL;
-
-    /// @notice The size of the initialize call data.
-    uint256 internal immutable INITIALIZE_CALLDATA_SIZE;
 
     /// @notice The game type ID.
     GameType internal immutable GAME_TYPE;
@@ -244,6 +240,10 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     /// @param intermediateRoot The intermediate root.
     event Nullified(address indexed nullifier, uint256 intermediateRootIndex, bytes32 intermediateRoot);
 
+    /// @notice Emitted when a previously accepted proof is refuted due to verifier nullification.
+    /// @param proofType The type of proof that was refuted.
+    event ProofRefuted(ProofType indexed proofType);
+
     /// @notice Emitted when the credit is claimed.
     /// @param recipient The address of the recipient.
     /// @param amount The amount of credit claimed.
@@ -252,11 +252,6 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     ////////////////////////////////////////////////////////////////
     //                         Errors                             //
     ////////////////////////////////////////////////////////////////
-    /// @notice When the block interval or intermediate block interval is invalid.
-    error InvalidBlockInterval(uint256 slowBlockInterval, uint256 slowIntermediateBlockInterval);
-
-    /// @notice When the slow- and fast-block intervals do not yield the same intermediate root count.
-    error MismatchedIntermediateRootCount(uint256 slowCount, uint256 fastCount);
 
     /// @notice When the block number is unexpected.
     error UnexpectedBlockNumber(uint256 expectedBlockNumber, uint256 actualBlockNumber);
@@ -297,24 +292,6 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     /// @notice When the intermediate root does not match the claim.
     error IntermediateRootMismatch(bytes32 intermediateRoot, bytes32 claim);
 
-    /// @notice Thrown when the L1 origin block is too old to verify.
-    error L1OriginTooOld(uint256 l1OriginNumber, uint256 currentBlock);
-
-    /// @notice Thrown when the L1 origin block number is in the future.
-    error L1OriginInFuture(uint256 l1OriginNumber, uint256 currentBlock);
-
-    /// @notice Thrown when the L1 origin hash doesn't match the actual blockhash.
-    error L1OriginHashMismatch(bytes32 claimed, bytes32 actual);
-
-    /// @notice Thrown when the configured L2 block time is zero.
-    error InvalidL2BlockTime();
-
-    /// @notice Thrown when an L2 block precedes the configured genesis block.
-    error L2BlockBeforeGenesis(uint256 blockNumber, uint256 genesisBlockNumber);
-
-    /// @notice Thrown when an L2 block timestamp cannot be represented as a uint64.
-    error L2TimestampOverflow(uint256 blockNumber);
-
     /// @notice Thrown when the claimed L2 block's timestamp has not yet been reached on L1.
     error L2TimestampInFuture(uint64 claimTimestamp, uint256 l1Timestamp);
 
@@ -344,9 +321,15 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         uint256 l2ChainId,
         IntervalConfig memory intervalConfig,
         ScheduleConfig memory scheduleConfig
-    ) {
-        _validateIntervals(intervalConfig);
-        if (scheduleConfig.blockTime == 0) revert InvalidL2BlockTime();
+    )
+        AggregateVerifierArgs(BlockCadence.validateIntervals(
+                intervalConfig.slowBlockInterval,
+                intervalConfig.slowIntermediateBlockInterval,
+                intervalConfig.fastBlockInterval,
+                intervalConfig.fastIntermediateBlockInterval
+            ))
+    {
+        BlockCadence.validateSchedule(scheduleConfig.blockTime, scheduleConfig.fastBlocksPerSecond);
 
         // Set up initial game state.
         GAME_TYPE = gameType_;
@@ -363,13 +346,13 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         L2_GENESIS_BLOCK_NUMBER = scheduleConfig.genesisBlockNumber;
         L2_GENESIS_TIMESTAMP = scheduleConfig.genesisTimestamp;
         L2_BLOCK_TIME = scheduleConfig.blockTime;
+        FAST_BLOCK_UPGRADE_INDEX = scheduleConfig.fastBlockUpgradeIndex;
+        FAST_BLOCKS_PER_SECOND = scheduleConfig.fastBlocksPerSecond;
         SLOW_BLOCK_INTERVAL = intervalConfig.slowBlockInterval;
         SLOW_INTERMEDIATE_BLOCK_INTERVAL = intervalConfig.slowIntermediateBlockInterval;
         FAST_BLOCK_INTERVAL = intervalConfig.fastBlockInterval;
         FAST_INTERMEDIATE_BLOCK_INTERVAL = intervalConfig.fastIntermediateBlockInterval;
         PROTOCOL_VERSIONS = scheduleConfig.protocolVersions;
-
-        INITIALIZE_CALLDATA_SIZE = 0x8E + 0x20 * intermediateOutputRootsCount();
     }
 
     /// @notice Initializes the contract.
@@ -381,35 +364,7 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         // The game must not have already been initialized.
         if (initialized) revert AlreadyInitialized();
 
-        // Revert if the calldata size is not the expected length.
-        //
-        // This is to prevent adding extra or omitting bytes from to `extraData` that result in a different game UUID
-        // in the factory, but are not used by the game, which would allow for multiple dispute games for the same
-        // output proposal to be created.
-        //
-        // Expected length: 0x8E + 0x20 * intermediateOutputRootsCount()
-        // - 0x04 selector
-        // - 0x14 creator address (CWIA data offset: 0x00)
-        // - 0x20 root claim (CWIA data offset: 0x14)
-        // - 0x20 l1 head (CWIA data offset: 0x34)
-        // - 0x20 extraData (l2BlockNumber) (CWIA data offset: 0x54)
-        // - 0x14 extraData (parent game address) (CWIA data offset: 0x74)
-        // - 0x20 x (SLOW_BLOCK_INTERVAL / SLOW_INTERMEDIATE_BLOCK_INTERVAL) extraData (intermediate roots) (CWIA data
-        // offset: 0x88)
-        // - 0x02 CWIA bytes
-
-        // - 0x20 proof length location
-        // - 0x20 proof length
-        // - ((proof.length + 32 - 1)/ 32) * 32 (round up to the nearest 32 bytes)
-        uint256 proofLength = (proof.length + 32 - 1) / 32 * 32;
-        uint256 expectedCallDataSize = INITIALIZE_CALLDATA_SIZE + 0x40 + proofLength;
-        assembly {
-            if iszero(eq(calldatasize(), expectedCallDataSize)) {
-                // Store the selector for `BadExtraData()` & revert.
-                mstore(0x00, 0x9824bdab)
-                revert(0x1C, 0x04)
-            }
-        }
+        _assertInitializeCalldataSize(proof.length);
 
         // Last intermediate root has to match the proposal's claim
         if (intermediateOutputRoot(intermediateOutputRootsCount() - 1) != rootClaim().raw()) {
@@ -455,12 +410,7 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         // the *starting* block. That is deliberate, and it is what makes the straddling game work: it
         // spans the slow-block interval its start selects, while pinning the post-speedup schedule
         // its end falls under, so the prover knows the fast cadence is active past the boundary.
-        uint256 claimBlock = l2SequenceNumber();
-        if (claimBlock < L2_GENESIS_BLOCK_NUMBER) {
-            revert L2BlockBeforeGenesis(claimBlock, L2_GENESIS_BLOCK_NUMBER);
-        }
-
-        uint64 claimTimestamp = _l2Timestamp(claimBlock, firstFastBlock);
+        uint64 claimTimestamp = _l2Timestamp(l2SequenceNumber(), firstFastBlock);
 
         // `ProtocolVersions` freezes mutations to an activation `FREEZE_WINDOW` before it takes
         // effect. Requiring the claim timestamp to have been reached on L1 additionally ensures the
@@ -480,12 +430,13 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         expectedResolution = Timestamp.wrap(type(uint64).max);
 
         // Verify the proof.
+        if (proof.length < 66) revert InvalidProof();
         ProofType proofType = ProofType(uint8(proof[0]));
 
         bytes32 l1OriginHash = bytes32(proof[1:33]);
         uint256 l1OriginNumber = uint256(bytes32(proof[33:65]));
         // Verify claimed L1 origin hash matches actual blockhash
-        _verifyL1Origin(l1OriginHash, l1OriginNumber);
+        L1OriginVerifier.verify(l1OriginHash, l1OriginNumber);
 
         _verifyProof(
             proof[65:],
@@ -519,6 +470,7 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         // The game must not be over.
         if (gameOver()) revert GameOver();
 
+        if (proofBytes.length == 0) revert InvalidProof();
         ProofType proofType = ProofType(uint8(proofBytes[0]));
         if (proofTypeToProver[proofType] != address(0)) revert AlreadyProven(proofType);
 
@@ -600,6 +552,7 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         if (proofTypeToProver[ProofType.ZK] != address(0)) revert AlreadyProven(ProofType.ZK);
 
         // Can only challenge with a ZK proof.
+        if (proofBytes.length == 0) revert InvalidProof();
         ProofType proofType = ProofType(uint8(proofBytes[0]));
         if (proofType != ProofType.ZK) revert InvalidProofType();
 
@@ -655,6 +608,7 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         // Can only nullify if the game is still in progress.
         if (status != GameStatus.IN_PROGRESS) revert ClaimAlreadyResolved();
 
+        if (proofBytes.length == 0) revert InvalidProof();
         ProofType proofType = ProofType(uint8(proofBytes[0]));
         if (proofTypeToProver[proofType] == address(0)) revert MissingProof(proofType);
 
@@ -818,65 +772,6 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         return _intervalsAt(startingBlock, _firstFastBlock());
     }
 
-    /// @notice The number of intermediate output roots.
-    /// @dev At least one as the proposal's root claim is considered an intermediate root.
-    ///      The constructor requires both interval pairs to yield the same count, so this is constant
-    ///      across the speedup activation and the CWIA `extraData` layout never changes.
-    function intermediateOutputRootsCount() public view returns (uint256) {
-        return (SLOW_BLOCK_INTERVAL / SLOW_INTERMEDIATE_BLOCK_INTERVAL);
-    }
-
-    /// @notice The intermediate output roots of the game.
-    function intermediateOutputRoots() public view returns (bytes memory) {
-        return _getArgBytes(0x88, 0x20 * intermediateOutputRootsCount());
-    }
-
-    /// @notice The intermediate output root at the given index.
-    /// @param index The index of the intermediate output root.
-    function intermediateOutputRoot(uint256 index) public view returns (bytes32) {
-        if (index >= intermediateOutputRootsCount()) revert InvalidIntermediateRootIndex();
-        return _getArgBytes32(0x88 + 0x20 * index);
-    }
-
-    /// @notice Getter for the extra data.
-    function extraData() public view returns (bytes memory) {
-        // The extra data starts at the second word within the cwia calldata and
-        // is 52 + 32 x intermediateRootsCount() bytes long.
-        // 32 bytes are for the l2BlockNumber
-        // 20 bytes are for the parent address
-        // 32 bytes are for each intermediate root
-        return _getArgBytes(0x54, 0x34 + 0x20 * intermediateOutputRootsCount());
-    }
-
-    /// @notice Getter for the creator of the dispute game.
-    function gameCreator() public pure returns (address) {
-        return _getArgAddress(0x00);
-    }
-
-    /// @notice Getter for the root claim.
-    function rootClaim() public pure returns (Claim) {
-        return Claim.wrap(_getArgBytes32(0x14));
-    }
-
-    /// @notice Getter for the parent hash of the L1 block when the dispute game was created.
-    /// @dev Proofs submitted through `verifyProposalProof`, `challenge`, and `nullify` journal this factory-captured
-    /// hash. Initialization instead journals the independently verified L1 origin hash supplied to
-    /// `initializeWithInitData`.
-    function l1Head() public pure returns (Hash) {
-        return Hash.wrap(_getArgBytes32(0x34));
-    }
-
-    /// @notice The L2 sequence number for which this game is proposing an output root (in this case - the block
-    /// number).
-    function l2SequenceNumber() public pure returns (uint256) {
-        return _getArgUint256(0x54);
-    }
-
-    /// @notice The parent UUID of the game.
-    function parentAddress() public pure returns (address) {
-        return _getArgAddress(0x74);
-    }
-
     function _proofVerifiedUpdate(ProofType proofType, address proposer) internal {
         proofTypeToProver[proofType] = proposer;
         proofCount += 1;
@@ -916,6 +811,7 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         }
 
         _increaseExpectedResolution();
+        emit ProofRefuted(proofType);
     }
 
     function _increaseExpectedResolution() internal {
@@ -933,17 +829,18 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         expectedResolution = Timestamp.wrap(uint64(block.timestamp) + delay);
     }
 
-    /// @notice Updates the proof count and returns true if a proof was nullified.
+    /// @notice Updates the proof count and returns true if any proof was nullified.
     function _updateProofCount() internal returns (bool) {
+        bool refuted;
         if (proofTypeToProver[ProofType.TEE] != address(0) && TEE_VERIFIER.nullified()) {
             _proofRefutedUpdate(ProofType.TEE);
-            return true;
+            refuted = true;
         }
         if (proofTypeToProver[ProofType.ZK] != address(0) && ZK_VERIFIER.nullified()) {
             _proofRefutedUpdate(ProofType.ZK);
-            return true;
+            refuted = true;
         }
-        return false;
+        return refuted;
     }
 
     function _getDelay() internal view returns (uint64) {
@@ -1093,43 +990,6 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
             && (game.status() != GameStatus.CHALLENGER_WINS);
     }
 
-    /// @notice Verifies that the claimed L1 origin hash matches the actual blockhash.
-    /// @param l1OriginHash The L1 block hash claimed in the proof.
-    /// @param l1OriginNumber The L1 block number claimed in the proof.
-    function _verifyL1Origin(bytes32 l1OriginHash, uint256 l1OriginNumber) internal view {
-        // Check for future block
-        if (l1OriginNumber >= block.number) {
-            revert L1OriginInFuture(l1OriginNumber, block.number);
-        }
-
-        bytes32 actualHash;
-        uint256 blockAge = block.number - l1OriginNumber;
-
-        // Prefer blockhash() over EIP-2935 when possible since it's cheaper (no external call).
-        if (blockAge <= BLOCKHASH_WINDOW) {
-            actualHash = blockhash(l1OriginNumber);
-        } else if (blockAge <= EIP2935_WINDOW) {
-            // EIP-2935 expects raw calldata: exactly 32 bytes containing the block number.
-            // Using a Solidity interface would add a 4-byte function selector, causing a revert.
-            // We use a low-level staticcall with raw 32-byte calldata instead.
-            (bool success, bytes memory result) = EIP2935_CONTRACT.staticcall(abi.encode(l1OriginNumber));
-            if (!success || result.length != 32) {
-                revert L1OriginTooOld(l1OriginNumber, block.number);
-            }
-            actualHash = abi.decode(result, (bytes32));
-        } else {
-            revert L1OriginTooOld(l1OriginNumber, block.number);
-        }
-
-        if (actualHash == bytes32(0)) {
-            revert L1OriginTooOld(l1OriginNumber, block.number);
-        }
-
-        if (actualHash != l1OriginHash) {
-            revert L1OriginHashMismatch(l1OriginHash, actualHash);
-        }
-    }
-
     /// @notice Checks if the intermediate root index is valid and that the intermediate root differs from the proposed
     /// intermediate root.
     ///@param intermediateRootIndex The index of the intermediate root to check.
@@ -1161,6 +1021,10 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         return (startingRoot, startingL2SequenceNumber, endingL2SequenceNumber);
     }
 
+    function _revertInvalidIntermediateRootIndex() internal pure override {
+        revert InvalidIntermediateRootIndex();
+    }
+
     /// @notice Semantic version.
     /// @custom:semver 0.3.0
     function version() public pure virtual returns (string memory) {
@@ -1171,40 +1035,14 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     /// @param claimBlock The L2 block number to derive a timestamp for.
     /// @param firstFastBlock The speedup activation block, as returned by `_firstFastBlock()`.
     function _l2Timestamp(uint256 claimBlock, uint256 firstFastBlock) private view returns (uint64) {
-        if (claimBlock < firstFastBlock) return _slowL2Timestamp(claimBlock);
-
-        uint256 claimTimestamp =
-            uint256(_slowL2Timestamp(firstFastBlock)) + (claimBlock - firstFastBlock) / FAST_BLOCKS_PER_SECOND;
-        if (claimTimestamp > type(uint64).max) revert L2TimestampOverflow(claimBlock);
-        return uint64(claimTimestamp);
-    }
-
-    /// @notice Reverts unless both interval pairs are positive, divisible, and yield the same
-    ///         intermediate root count.
-    function _validateIntervals(IntervalConfig memory intervalConfig) private pure {
-        uint256 slowBlockInterval = intervalConfig.slowBlockInterval;
-        uint256 slowIntermediateBlockInterval = intervalConfig.slowIntermediateBlockInterval;
-        uint256 fastBlockInterval = intervalConfig.fastBlockInterval;
-        uint256 fastIntermediateBlockInterval = intervalConfig.fastIntermediateBlockInterval;
-
-        if (
-            slowBlockInterval == 0 || slowIntermediateBlockInterval == 0
-                || slowBlockInterval % slowIntermediateBlockInterval != 0
-        ) {
-            revert InvalidBlockInterval(slowBlockInterval, slowIntermediateBlockInterval);
-        }
-        if (
-            fastBlockInterval == 0 || fastIntermediateBlockInterval == 0
-                || fastBlockInterval % fastIntermediateBlockInterval != 0
-        ) {
-            revert InvalidBlockInterval(fastBlockInterval, fastIntermediateBlockInterval);
-        }
-
-        // The intermediate root count fixes the CWIA `extraData` layout, which is frozen for the
-        // lifetime of this implementation. Both interval pairs must therefore agree on it.
-        uint256 slowCount = slowBlockInterval / slowIntermediateBlockInterval;
-        uint256 fastCount = fastBlockInterval / fastIntermediateBlockInterval;
-        if (slowCount != fastCount) revert MismatchedIntermediateRootCount(slowCount, fastCount);
+        return BlockCadence.l2Timestamp(
+            claimBlock,
+            firstFastBlock,
+            L2_GENESIS_BLOCK_NUMBER,
+            L2_GENESIS_TIMESTAMP,
+            L2_BLOCK_TIME,
+            FAST_BLOCKS_PER_SECOND
+        );
     }
 
     /// @notice Returns the first L2 block number produced at the fast cadence, or `type(uint256).max`
@@ -1222,18 +1060,9 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     ///           block.timestamp`, while any new activation must clear `block.timestamp + MIN_NOTICE`.
     ///           The activation therefore always lands after the game's starting block.
     function _firstFastBlock() private view returns (uint256) {
-        uint64[] memory schedule = PROTOCOL_VERSIONS.getSchedule();
-        if (schedule.length <= FAST_BLOCK_UPGRADE_INDEX) return type(uint256).max;
-
-        uint64 fastActivationTimestamp = schedule[FAST_BLOCK_UPGRADE_INDEX];
-        if (fastActivationTimestamp == 0) return type(uint256).max;
-
-        if (fastActivationTimestamp <= L2_GENESIS_TIMESTAMP) {
-            return L2_GENESIS_BLOCK_NUMBER;
-        }
-
-        return L2_GENESIS_BLOCK_NUMBER
-            + FixedPointMathLib.divUp(fastActivationTimestamp - L2_GENESIS_TIMESTAMP, L2_BLOCK_TIME);
+        return BlockCadence.firstFastBlock(
+            PROTOCOL_VERSIONS, FAST_BLOCK_UPGRADE_INDEX, L2_GENESIS_BLOCK_NUMBER, L2_GENESIS_TIMESTAMP, L2_BLOCK_TIME
+        );
     }
 
     /// @notice Selects the proposal intervals governing a game, from its starting block number and an
@@ -1241,15 +1070,13 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     /// @dev    Takes `firstFastBlock` rather than resolving it so a caller making more than one
     ///         fork-sensitive decision pays for `PROTOCOL_VERSIONS.getSchedule()` once.
     function _intervalsAt(uint256 startingBlock, uint256 firstFastBlock) private view returns (uint256, uint256) {
-        if (startingBlock < firstFastBlock) return (SLOW_BLOCK_INTERVAL, SLOW_INTERMEDIATE_BLOCK_INTERVAL);
-        return (FAST_BLOCK_INTERVAL, FAST_INTERMEDIATE_BLOCK_INTERVAL);
-    }
-
-    /// @notice Derives an L2 block timestamp using the slow block cadence.
-    function _slowL2Timestamp(uint256 claimBlock) private view returns (uint64) {
-        uint256 blocksSinceGenesis = claimBlock - L2_GENESIS_BLOCK_NUMBER;
-        uint256 maxBlocks = (type(uint64).max - L2_GENESIS_TIMESTAMP) / L2_BLOCK_TIME;
-        if (blocksSinceGenesis > maxBlocks) revert L2TimestampOverflow(claimBlock);
-        return L2_GENESIS_TIMESTAMP + uint64(blocksSinceGenesis * uint256(L2_BLOCK_TIME));
+        return BlockCadence.intervalsAt(
+            startingBlock,
+            firstFastBlock,
+            SLOW_BLOCK_INTERVAL,
+            SLOW_INTERMEDIATE_BLOCK_INTERVAL,
+            FAST_BLOCK_INTERVAL,
+            FAST_INTERMEDIATE_BLOCK_INTERVAL
+        );
     }
 }

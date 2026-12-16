@@ -221,7 +221,9 @@ contract SystemDeploy is Script {
             protocolVersions: IProtocolVersions(address(0)),
             genesisBlockNumber: cfg.l2GenesisBlockNumber(),
             genesisTimestamp: uint64(genesisTimestamp),
-            blockTime: uint64(blockTime)
+            blockTime: uint64(blockTime),
+            fastBlockUpgradeIndex: cfg.multiproofFastBlockUpgradeIndex(),
+            fastBlocksPerSecond: cfg.multiproofFastBlocksPerSecond()
         });
     }
 
@@ -832,6 +834,7 @@ contract SystemDeploy is Script {
         require(_input.multiproofGameType != 0, "SystemDeploy: multiproofGameType not set");
         require(_input.scheduleConfig.blockTime != 0, "SystemDeploy: L2 block time not set");
         require(_input.scheduleConfig.genesisTimestamp != 0, "SystemDeploy: L2 genesis timestamp not set");
+        require(_input.scheduleConfig.fastBlocksPerSecond != 0, "SystemDeploy: fast blocks per second not set");
         require(_input.nitroValidator != address(0), "SystemDeploy: nitroValidator not set");
         require(address(_input.sp1Verifier) != address(0), "SystemDeploy: sp1Verifier not set");
         DeployUtils.assertValidContractAddress(_input.nitroValidator);

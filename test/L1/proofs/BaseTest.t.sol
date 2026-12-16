@@ -29,6 +29,8 @@ contract BaseTest is Test {
     uint256 internal constant L2_GENESIS_BLOCK_NUMBER = 0;
     uint64 internal constant L2_GENESIS_TIMESTAMP = 1 days;
     uint64 internal constant L2_BLOCK_TIME = 2;
+    uint256 internal constant FAST_BLOCK_UPGRADE_INDEX = 13;
+    uint256 internal constant FAST_BLOCKS_PER_SECOND = 5;
 
     // AggregateVerifier expects evenly spaced intermediate roots.
     uint256 internal constant SLOW_BLOCK_INTERVAL = 100;
@@ -148,7 +150,9 @@ contract BaseTest is Test {
                 protocolVersions: IProtocolVersions(address(protocolVersions)),
                 genesisBlockNumber: L2_GENESIS_BLOCK_NUMBER,
                 genesisTimestamp: L2_GENESIS_TIMESTAMP,
-                blockTime: L2_BLOCK_TIME
+                blockTime: L2_BLOCK_TIME,
+                fastBlockUpgradeIndex: FAST_BLOCK_UPGRADE_INDEX,
+                fastBlocksPerSecond: FAST_BLOCKS_PER_SECOND
             })
         );
 

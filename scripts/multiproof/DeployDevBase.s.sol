@@ -133,7 +133,9 @@ abstract contract DeployDevBase is Script {
                     protocolVersions: IProtocolVersions(address(protocolVersionsProxy)),
                     genesisBlockNumber: cfg.l2GenesisBlockNumber(),
                     genesisTimestamp: uint64(cfg.l2GenesisTimestamp()),
-                    blockTime: uint64(cfg.l2BlockTime())
+                    blockTime: uint64(cfg.l2BlockTime()),
+                    fastBlockUpgradeIndex: cfg.multiproofFastBlockUpgradeIndex(),
+                    fastBlocksPerSecond: cfg.multiproofFastBlocksPerSecond()
                 })
             )
         );
@@ -168,6 +170,7 @@ abstract contract DeployDevBase is Script {
     function _preflight() internal virtual {
         require(cfg.l2BlockTime() != 0, "l2BlockTime must be set in config");
         require(cfg.l2GenesisTimestamp() != 0, "l2GenesisTimestamp must be set in config");
+        require(cfg.multiproofFastBlocksPerSecond() != 0, "multiproofFastBlocksPerSecond must be set in config");
         DeployUtils.assertValidProtocolVersionsInitialState(
             cfg.protocolVersionsInitialSchedule(), cfg.protocolVersionsInitialMinimumVersion()
         );

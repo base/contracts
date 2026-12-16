@@ -53,6 +53,8 @@ contract DeployConfig is Script {
     uint256 public multiproofSlowBlockInterval;
     uint256 public multiproofFastBlockInterval;
     uint256 public multiproofFastIntermediateBlockInterval;
+    uint256 public multiproofFastBlockUpgradeIndex;
+    uint256 public multiproofFastBlocksPerSecond;
     uint256 public multiproofGameType;
     uint256 public multiproofGenesisBlockNumber;
     uint256 public multiproofSlowIntermediateBlockInterval;
@@ -119,6 +121,8 @@ contract DeployConfig is Script {
         multiproofSlowBlockInterval = _json.readUintOr("$.multiproofSlowBlockInterval", 100);
         multiproofFastBlockInterval = _json.readUintOr("$.multiproofFastBlockInterval", 1000);
         multiproofFastIntermediateBlockInterval = _json.readUintOr("$.multiproofFastIntermediateBlockInterval", 100);
+        multiproofFastBlockUpgradeIndex = _json.readUintOr("$.multiproofFastBlockUpgradeIndex", 13);
+        multiproofFastBlocksPerSecond = _json.readUintOr("$.multiproofFastBlocksPerSecond", 5);
         multiproofGameType = _json.readUintOr("$.multiproofGameType", 621);
         multiproofGenesisBlockNumber = _json.readUintOr("$.multiproofGenesisBlockNumber", 0);
         multiproofSlowIntermediateBlockInterval = _json.readUintOr("$.multiproofSlowIntermediateBlockInterval", 10);

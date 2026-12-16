@@ -10,6 +10,8 @@ import { GameStatus, GameTypes, Hash } from "src/libraries/bridge/Types.sol";
 import { Claim, Timestamp } from "src/libraries/bridge/LibUDT.sol";
 
 import { AggregateVerifier } from "src/L1/proofs/AggregateVerifier.sol";
+import { BlockCadence } from "src/L1/proofs/BlockCadence.sol";
+import { L1OriginVerifier } from "src/L1/proofs/L1OriginVerifier.sol";
 import { IVerifier } from "interfaces/L1/proofs/IVerifier.sol";
 import { IProtocolVersions } from "interfaces/L1/IProtocolVersions.sol";
 
@@ -53,8 +55,7 @@ contract BondRecipientMock {
 contract AggregateVerifierTest is BaseTest {
     using LibClone for address;
 
-    uint256 private constant FAST_BLOCK_UPGRADE_INDEX = 13;
-    uint256 private constant FAST_BLOCKS_PER_SECOND = 5;
+    event ProofRefuted(AggregateVerifier.ProofType indexed proofType);
 
     AggregateVerifier private aggregateVerifierImpl;
 
@@ -259,7 +260,7 @@ contract AggregateVerifierTest is BaseTest {
 
     function test_constructor_mismatchedIntermediateRootCount_reverts() public {
         // 100 / 10 == 10 intermediate roots, but 1000 / 200 == 5.
-        vm.expectRevert(abi.encodeWithSelector(AggregateVerifier.MismatchedIntermediateRootCount.selector, 10, 5));
+        vm.expectRevert(abi.encodeWithSelector(BlockCadence.MismatchedIntermediateRootCount.selector, 10, 5));
         _deployAggregateVerifier(
             AggregateVerifier.IntervalConfig({
                 slowBlockInterval: SLOW_BLOCK_INTERVAL,
@@ -272,7 +273,7 @@ contract AggregateVerifierTest is BaseTest {
     }
 
     function test_constructor_invalidFastBlockIntervals_reverts() public {
-        vm.expectRevert(abi.encodeWithSelector(AggregateVerifier.InvalidBlockInterval.selector, 1000, 0));
+        vm.expectRevert(abi.encodeWithSelector(BlockCadence.InvalidBlockInterval.selector, 1000, 0));
         _deployAggregateVerifier(
             AggregateVerifier.IntervalConfig({
                 slowBlockInterval: SLOW_BLOCK_INTERVAL,
@@ -328,10 +329,12 @@ contract AggregateVerifierTest is BaseTest {
             protocolVersions: IProtocolVersions(address(protocolVersions)),
             genesisBlockNumber: 0,
             genesisTimestamp: 0,
-            blockTime: 0
+            blockTime: 0,
+            fastBlockUpgradeIndex: FAST_BLOCK_UPGRADE_INDEX,
+            fastBlocksPerSecond: FAST_BLOCKS_PER_SECOND
         });
 
-        vm.expectRevert(AggregateVerifier.InvalidL2BlockTime.selector);
+        vm.expectRevert(BlockCadence.InvalidL2BlockTime.selector);
         _deployAggregateVerifierWithScheduleConfig(scheduleConfig);
     }
 
@@ -340,7 +343,9 @@ contract AggregateVerifierTest is BaseTest {
             protocolVersions: IProtocolVersions(address(protocolVersions)),
             genesisBlockNumber: SLOW_BLOCK_INTERVAL + 1,
             genesisTimestamp: 0,
-            blockTime: L2_BLOCK_TIME
+            blockTime: L2_BLOCK_TIME,
+            fastBlockUpgradeIndex: FAST_BLOCK_UPGRADE_INDEX,
+            fastBlocksPerSecond: FAST_BLOCKS_PER_SECOND
         });
         AggregateVerifier implementation = _deployAggregateVerifierWithScheduleConfig(scheduleConfig);
         factory.setImplementation(GameTypes.AGGREGATE_VERIFIER, IDisputeGame(address(implementation)));
@@ -348,7 +353,7 @@ contract AggregateVerifierTest is BaseTest {
         Claim rootClaim = _advanceL2BlockAndClaim();
         vm.expectRevert(
             abi.encodeWithSelector(
-                AggregateVerifier.L2BlockBeforeGenesis.selector, currentL2BlockNumber, SLOW_BLOCK_INTERVAL + 1
+                BlockCadence.L2BlockBeforeGenesis.selector, currentL2BlockNumber, SLOW_BLOCK_INTERVAL + 1
             )
         );
         _createAggregateVerifierGame(
@@ -365,13 +370,15 @@ contract AggregateVerifierTest is BaseTest {
             protocolVersions: IProtocolVersions(address(protocolVersions)),
             genesisBlockNumber: 0,
             genesisTimestamp: type(uint64).max,
-            blockTime: L2_BLOCK_TIME
+            blockTime: L2_BLOCK_TIME,
+            fastBlockUpgradeIndex: FAST_BLOCK_UPGRADE_INDEX,
+            fastBlocksPerSecond: FAST_BLOCKS_PER_SECOND
         });
         AggregateVerifier implementation = _deployAggregateVerifierWithScheduleConfig(scheduleConfig);
         factory.setImplementation(GameTypes.AGGREGATE_VERIFIER, IDisputeGame(address(implementation)));
 
         Claim rootClaim = _advanceL2BlockAndClaim();
-        vm.expectRevert(abi.encodeWithSelector(AggregateVerifier.L2TimestampOverflow.selector, currentL2BlockNumber));
+        vm.expectRevert(abi.encodeWithSelector(BlockCadence.L2TimestampOverflow.selector, currentL2BlockNumber));
         _createAggregateVerifierGame(
             TEE_PROVER,
             rootClaim,
@@ -398,7 +405,7 @@ contract AggregateVerifierTest is BaseTest {
         }
 
         uint256 overflowingBlock = FAST_BLOCKS_PER_SECOND + 1;
-        vm.expectRevert(abi.encodeWithSelector(AggregateVerifier.L2TimestampOverflow.selector, overflowingBlock));
+        vm.expectRevert(abi.encodeWithSelector(BlockCadence.L2TimestampOverflow.selector, overflowingBlock));
         _createSingleBlockGame(overflowingBlock, parent);
     }
 
@@ -556,7 +563,7 @@ contract AggregateVerifierTest is BaseTest {
         _expectCreateGameRevertsForTeeProof(
             rootClaim,
             proofBytes,
-            abi.encodeWithSelector(AggregateVerifier.L1OriginInFuture.selector, l1OriginNumber, block.number)
+            abi.encodeWithSelector(L1OriginVerifier.L1OriginInFuture.selector, l1OriginNumber, block.number)
         );
     }
 
@@ -573,7 +580,7 @@ contract AggregateVerifierTest is BaseTest {
         _expectCreateGameRevertsForTeeProof(
             rootClaim,
             proofBytes,
-            abi.encodeWithSelector(AggregateVerifier.L1OriginTooOld.selector, l1OriginNumber, block.number)
+            abi.encodeWithSelector(L1OriginVerifier.L1OriginTooOld.selector, l1OriginNumber, block.number)
         );
     }
 
@@ -588,7 +595,7 @@ contract AggregateVerifierTest is BaseTest {
         _expectCreateGameRevertsForTeeProof(
             rootClaim,
             proofBytes,
-            abi.encodeWithSelector(AggregateVerifier.L1OriginHashMismatch.selector, wrongHash, actualHash)
+            abi.encodeWithSelector(L1OriginVerifier.L1OriginHashMismatch.selector, wrongHash, actualHash)
         );
     }
 
@@ -683,6 +690,154 @@ contract AggregateVerifierTest is BaseTest {
         assertEq(address(recipient).balance, INIT_BOND);
     }
 
+    function test_constructor_zeroFastBlocksPerSecond_reverts() public {
+        AggregateVerifier.ScheduleConfig memory scheduleConfig = _defaultScheduleConfig();
+        scheduleConfig.fastBlocksPerSecond = 0;
+
+        vm.expectRevert(BlockCadence.InvalidFastBlocksPerSecond.selector);
+        _deployAggregateVerifierWithScheduleConfig(scheduleConfig);
+    }
+
+    function test_initialize_customFastBlockScheduleConfig_succeeds() public {
+        uint256 customUpgradeIndex = 2;
+        uint256 customFastBlocksPerSecond = 4;
+        uint64 fastActivationTimestamp = L2_GENESIS_TIMESTAMP + 1;
+        uint64 firstFastBlockTimestamp = L2_GENESIS_TIMESTAMP + L2_BLOCK_TIME;
+
+        uint64[] memory schedule = new uint64[](customUpgradeIndex + 2);
+        for (uint256 i; i < customUpgradeIndex; i++) {
+            schedule[i] = L2_GENESIS_TIMESTAMP;
+        }
+        schedule[customUpgradeIndex] = fastActivationTimestamp;
+        schedule[customUpgradeIndex + 1] = firstFastBlockTimestamp + 1;
+        _importProtocolVersionsSchedule(schedule);
+
+        AggregateVerifier implementation = _deployAggregateVerifier(
+            AggregateVerifier.IntervalConfig({
+                slowBlockInterval: 1,
+                slowIntermediateBlockInterval: 1,
+                fastBlockInterval: 1,
+                fastIntermediateBlockInterval: 1
+            }),
+            AggregateVerifier.ScheduleConfig({
+                protocolVersions: IProtocolVersions(address(protocolVersions)),
+                genesisBlockNumber: L2_GENESIS_BLOCK_NUMBER,
+                genesisTimestamp: L2_GENESIS_TIMESTAMP,
+                blockTime: L2_BLOCK_TIME,
+                fastBlockUpgradeIndex: customUpgradeIndex,
+                fastBlocksPerSecond: customFastBlocksPerSecond
+            })
+        );
+        assertEq(implementation.FAST_BLOCK_UPGRADE_INDEX(), customUpgradeIndex);
+        assertEq(implementation.FAST_BLOCKS_PER_SECOND(), customFastBlocksPerSecond);
+        factory.setImplementation(GameTypes.AGGREGATE_VERIFIER, IDisputeGame(address(implementation)));
+
+        bytes32 speedupScheduleId = protocolVersions.scheduleId(customUpgradeIndex);
+        bytes32 postSpeedupScheduleId = protocolVersions.scheduleId(customUpgradeIndex + 1);
+        address parent = address(anchorStateRegistry);
+
+        for (uint256 l2BlockNumber = 1; l2BlockNumber <= customFastBlocksPerSecond + 1; l2BlockNumber++) {
+            vm.warp(firstFastBlockTimestamp + (l2BlockNumber - 1) / customFastBlocksPerSecond);
+            AggregateVerifier game = _createSingleBlockGame(l2BlockNumber, parent);
+            assertEq(
+                game.scheduleId(),
+                l2BlockNumber <= customFastBlocksPerSecond ? speedupScheduleId : postSpeedupScheduleId
+            );
+            parent = address(game);
+        }
+    }
+
+    function test_initialize_shortProof_reverts() public {
+        Claim rootClaim = _advanceL2BlockAndClaim();
+        uint256[5] memory lengths = [uint256(0), 1, 32, 64, 65];
+        for (uint256 i; i < lengths.length; i++) {
+            bytes memory shortProof = new bytes(lengths[i]);
+            _expectCreateGameRevertsForTeeProof(
+                rootClaim, shortProof, abi.encodeWithSelector(AggregateVerifier.InvalidProof.selector)
+            );
+        }
+    }
+
+    function test_emptyProofBytes_reverts() public {
+        Claim rootClaim = _advanceL2BlockAndClaim();
+        bytes memory teeProof = _generateProof("empty-proof-check", AggregateVerifier.ProofType.TEE);
+        AggregateVerifier game = _createAggregateVerifierGame(
+            TEE_PROVER, rootClaim, currentL2BlockNumber, address(anchorStateRegistry), teeProof
+        );
+
+        vm.expectRevert(AggregateVerifier.InvalidProof.selector);
+        game.verifyProposalProof("");
+
+        vm.expectRevert(AggregateVerifier.InvalidProof.selector);
+        game.challenge("", 0, keccak256("counter"));
+
+        vm.expectRevert(AggregateVerifier.InvalidProof.selector);
+        game.nullify("", 0, keccak256("counter"));
+    }
+
+    function test_resolve_dualNullification_refutesBothInOneCall_succeeds() public {
+        Claim rootClaim = _advanceL2BlockAndClaim();
+        bytes memory teeProof = _generateProof("dual-nullify-tee", AggregateVerifier.ProofType.TEE);
+        bytes memory zkProof = _generateProof("dual-nullify-zk", AggregateVerifier.ProofType.ZK);
+
+        AggregateVerifier game = _createAggregateVerifierGame(
+            TEE_PROVER, rootClaim, currentL2BlockNumber, address(anchorStateRegistry), teeProof
+        );
+        _provideProof(game, ZK_PROVER, zkProof);
+        assertEq(game.proofCount(), 2);
+
+        // Nullify both verifiers (as if via other games).
+        vm.prank(address(game));
+        teeVerifier.nullify();
+        vm.prank(address(game));
+        zkVerifier.nullify();
+
+        vm.expectEmit(true, false, false, false, address(game));
+        emit ProofRefuted(AggregateVerifier.ProofType.TEE);
+        vm.expectEmit(true, false, false, false, address(game));
+        emit ProofRefuted(AggregateVerifier.ProofType.ZK);
+        GameStatus statusAfterResolve = game.resolve();
+
+        assertEq(uint8(statusAfterResolve), uint8(GameStatus.IN_PROGRESS));
+        assertEq(uint8(game.status()), uint8(GameStatus.IN_PROGRESS));
+        assertEq(game.proofCount(), 0);
+        assertEq(game.teeProver(), address(0));
+        assertEq(game.zkProver(), address(0));
+        assertEq(game.expectedResolution().raw(), type(uint64).max);
+    }
+
+    function test_resolve_dualNullificationAfterChallenge_clearsChallenge_succeeds() public {
+        Claim rootClaim = _advanceL2BlockAndClaim();
+        bytes memory teeProof = _generateProof("dual-nullify-challenged-tee", AggregateVerifier.ProofType.TEE);
+        AggregateVerifier game = _createAggregateVerifierGame(
+            TEE_PROVER, rootClaim, currentL2BlockNumber, address(anchorStateRegistry), teeProof
+        );
+
+        bytes memory zkChallengeProof = abi.encodePacked(uint8(AggregateVerifier.ProofType.ZK), bytes1(0));
+        vm.prank(ZK_PROVER);
+        game.challenge(zkChallengeProof, 0, keccak256("counter-root"));
+        assertEq(game.counteredByIntermediateRootIndexPlusOne(), 1);
+        assertEq(game.proofCount(), 2);
+
+        vm.prank(address(game));
+        teeVerifier.nullify();
+        vm.prank(address(game));
+        zkVerifier.nullify();
+
+        vm.expectEmit(true, false, false, false, address(game));
+        emit ProofRefuted(AggregateVerifier.ProofType.TEE);
+        vm.expectEmit(true, false, false, false, address(game));
+        emit ProofRefuted(AggregateVerifier.ProofType.ZK);
+        GameStatus statusAfterResolve = game.resolve();
+
+        assertEq(uint8(statusAfterResolve), uint8(GameStatus.IN_PROGRESS));
+        assertEq(game.proofCount(), 0);
+        assertEq(game.teeProver(), address(0));
+        assertEq(game.zkProver(), address(0));
+        assertEq(game.counteredByIntermediateRootIndexPlusOne(), 0);
+        assertEq(game.expectedResolution().raw(), type(uint64).max);
+    }
+
     function _advanceL2BlockAndClaim() private returns (Claim rootClaim) {
         currentL2BlockNumber += SLOW_BLOCK_INTERVAL;
         return Claim.wrap(keccak256(abi.encode(currentL2BlockNumber)));
@@ -716,7 +871,9 @@ contract AggregateVerifierTest is BaseTest {
                 protocolVersions: IProtocolVersions(address(protocolVersions)),
                 genesisBlockNumber: L2_GENESIS_BLOCK_NUMBER,
                 genesisTimestamp: genesisTimestamp,
-                blockTime: L2_BLOCK_TIME
+                blockTime: L2_BLOCK_TIME,
+                fastBlockUpgradeIndex: FAST_BLOCK_UPGRADE_INDEX,
+                fastBlocksPerSecond: FAST_BLOCKS_PER_SECOND
             })
         );
         factory.setImplementation(GameTypes.AGGREGATE_VERIFIER, IDisputeGame(address(implementation)));
@@ -823,7 +980,7 @@ contract AggregateVerifierTest is BaseTest {
     {
         vm.expectRevert(
             abi.encodeWithSelector(
-                AggregateVerifier.InvalidBlockInterval.selector, slowBlockInterval, slowIntermediateBlockInterval
+                BlockCadence.InvalidBlockInterval.selector, slowBlockInterval, slowIntermediateBlockInterval
             )
         );
         _deployAggregateVerifierWithIntervals(slowBlockInterval, slowIntermediateBlockInterval);
@@ -872,7 +1029,9 @@ contract AggregateVerifierTest is BaseTest {
                 protocolVersions: IProtocolVersions(address(protocolVersions)),
                 genesisBlockNumber: L2_GENESIS_BLOCK_NUMBER,
                 genesisTimestamp: L2_GENESIS_TIMESTAMP,
-                blockTime: L2_BLOCK_TIME
+                blockTime: L2_BLOCK_TIME,
+                fastBlockUpgradeIndex: FAST_BLOCK_UPGRADE_INDEX,
+                fastBlocksPerSecond: FAST_BLOCKS_PER_SECOND
             })
         );
     }
@@ -978,7 +1137,9 @@ contract AggregateVerifierTest is BaseTest {
             protocolVersions: IProtocolVersions(address(protocolVersions)),
             genesisBlockNumber: L2_GENESIS_BLOCK_NUMBER,
             genesisTimestamp: L2_GENESIS_TIMESTAMP,
-            blockTime: L2_BLOCK_TIME
+            blockTime: L2_BLOCK_TIME,
+            fastBlockUpgradeIndex: FAST_BLOCK_UPGRADE_INDEX,
+            fastBlocksPerSecond: FAST_BLOCKS_PER_SECOND
         });
     }
 

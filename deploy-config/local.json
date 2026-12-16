@@ -23,6 +23,8 @@
   "multiproofConfigHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
   "multiproofFastBlockInterval": 1000,
   "multiproofFastIntermediateBlockInterval": 100,
+  "multiproofFastBlockUpgradeIndex": 13,
+  "multiproofFastBlocksPerSecond": 5,
   "multiproofGameType": 621,
   "multiproofGenesisBlockNumber": 0,
   "multiproofSlowIntermediateBlockInterval": 10,

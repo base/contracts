@@ -106,6 +106,16 @@
             "internalType": "uint64",
             "name": "blockTime",
             "type": "uint64"
+          },
+          {
+            "internalType": "uint256",
+            "name": "fastBlockUpgradeIndex",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "fastBlocksPerSecond",
+            "type": "uint256"
           }
         ],
         "internalType": "struct AggregateVerifier.ScheduleConfig",
@@ -196,7 +206,33 @@
   },
   {
     "inputs": [],
+    "name": "FAST_BLOCKS_PER_SECOND",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "FAST_BLOCK_INTERVAL",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "FAST_BLOCK_UPGRADE_INDEX",
     "outputs": [
       {
         "internalType": "uint256",
@@ -1030,6 +1066,19 @@
     "inputs": [
       {
         "indexed": true,
+        "internalType": "enum AggregateVerifier.ProofType",
+        "name": "proofType",
+        "type": "uint8"
+      }
+    ],
+    "name": "ProofRefuted",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
         "internalType": "address",
         "name": "proposer",
         "type": "address"
@@ -1148,6 +1197,11 @@
       }
     ],
     "name": "InvalidBlockInterval",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidFastBlocksPerSecond",
     "type": "error"
   },
   {
