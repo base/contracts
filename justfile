@@ -266,13 +266,6 @@ interfaces-check: clean build interfaces-check-no-build
 size-check:
   forge build --sizes --skip "/**/test/**" --skip "/**/scripts/**"
 
-# Validates forge test conventions and structure. Does not build contracts.
-lint-forge-tests-check-no-build:
-  go run ./scripts/checks/test-validation
-
-# Validates forge test conventions and structure.
-lint-forge-tests-check: build lint-forge-tests-check-no-build
-
 # Checks that contracts are properly linted.
 lint-check:
   forge fmt --check

@@ -5,7 +5,6 @@ go 1.24.0
 toolchain go1.25.1
 
 require (
-	github.com/BurntSushi/toml v1.5.0
 	github.com/bmatcuk/doublestar/v4 v4.8.1
 	github.com/ethereum-optimism/optimism v1.16.3-0.20260114213306-018f5ae926ec
 	github.com/ethereum/go-ethereum v1.16.3
