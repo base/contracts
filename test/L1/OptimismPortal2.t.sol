@@ -286,16 +286,8 @@ contract OptimismPortal2_Initialize_Test is OptimismPortal2_TestInit {
         assertEq(optimismPortal2.l2Sender(), Constants.DEFAULT_L2_SENDER);
         assertEq(optimismPortal2.paused(), false);
         assertEq(address(optimismPortal2.systemConfig()), address(systemConfig));
-
-        returnIfForkTest(
-            "OptimismPortal2_Initialize_Test: Do not check guardian and respectedGameType on forked networks"
-        );
         address guardian = systemConfig.guardian();
-
-        // This check is not valid for forked tests, as the guardian is not the same as the one in local.json
         assertEq(guardian, deploy.cfg().guardian());
-
-        // This check is not valid on forked tests as the respectedGameType varies between OP Chains.
         assertEq(optimismPortal2.respectedGameType().raw(), deploy.cfg().respectedGameType());
     }
 
@@ -1140,8 +1132,6 @@ contract OptimismPortal2_FinalizeWithdrawalTransaction_Test is OptimismPortal2_T
     )
         external
     {
-        skipIfForkTest("Skipping on forked tests because of the L2ToL1MessageParser call below");
-
         vm.assume(
             _target != address(optimismPortal2) // Cannot call the optimism portal or a contract
                 && _target.code.length == 0 // No accounts with code
@@ -1172,8 +1162,6 @@ contract OptimismPortal2_FinalizeWithdrawalTransaction_Test is OptimismPortal2_T
     )
         external
     {
-        skipIfForkTest("Skipping on forked tests because of the L2ToL1MessageParser call below");
-
         vm.assume(
             _target != address(optimismPortal2) // Cannot call the optimism portal or a contract
                 && _target.code.length == 0 // No accounts with code
@@ -1763,8 +1751,7 @@ contract OptimismPortal2_Params_Test is CommonTest {
     }
 
     /// @notice Tests that the proxy is initialized correctly.
-    function test_params_initValuesOnProxy_succeeds() external {
-        skipIfForkTest("OptimismPortal2_Test: resource config varies on mainnet");
+    function test_params_initValuesOnProxy_succeeds() external view {
         (uint128 prevBaseFee, uint64 prevBoughtGas, uint64 prevBlockNum) = optimismPortal2.params();
         IResourceMetering.ResourceConfig memory rcfg = systemConfig.resourceConfig();
 

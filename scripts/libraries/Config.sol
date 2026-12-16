@@ -50,27 +50,7 @@ library Config {
         return vm.envOr("CHAIN_ID", block.chainid);
     }
 
-    function forkOpChain() internal view returns (string memory) {
-        return vm.envOr("FORK_OP_CHAIN", string("op"));
-    }
-
-    function forkRpcUrl() internal view returns (string memory) {
-        return vm.envString("FORK_RPC_URL");
-    }
-
-    function forkBlockNumber() internal view returns (uint256) {
-        return vm.envUint("FORK_BLOCK_NUMBER");
-    }
-
     function foundryProfile() internal view returns (string memory) {
         return vm.envOr("FOUNDRY_PROFILE", string("default"));
-    }
-
-    function superchainOpsAllocsPath() internal view returns (string memory) {
-        return vm.envOr("SUPERCHAIN_OPS_ALLOCS_PATH", string(""));
-    }
-
-    function forkTest() internal view returns (bool) {
-        return vm.envOr("FORK_TEST", false);
     }
 }

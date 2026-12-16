@@ -9,13 +9,11 @@ import { FeatureFlags } from "test/setup/FeatureFlags.sol";
 // Scripts
 import { DeployConfig } from "scripts/deploy/DeployConfig.s.sol";
 import { SystemDeploy } from "scripts/deploy/SystemDeploy.s.sol";
-import { ForkLive } from "test/setup/ForkLive.s.sol";
 import { LATEST_FORK } from "scripts/libraries/Config.sol";
 import { L2Genesis } from "scripts/L2Genesis.s.sol";
 import { Fork, ForkUtils } from "scripts/libraries/Config.sol";
 import { Artifacts } from "scripts/Artifacts.s.sol";
 import { DeployUtils } from "scripts/libraries/DeployUtils.sol";
-import { Config } from "scripts/libraries/Config.sol";
 
 // Libraries
 import { Predeploys } from "src/libraries/Predeploys.sol";
@@ -62,18 +60,10 @@ abstract contract Setup is FeatureFlags {
     /// @notice The address of the foundry Vm contract.
     Vm private constant vm = Vm(0x7109709ECfa91a80626fF3989D68f67F5b1DD12D);
 
-    uint256 internal constant ETH_MAINNET_CHAIN_ID = 1;
-    uint256 internal constant ETH_SEPOLIA_CHAIN_ID = 11155111;
-
     /// @notice The address of the SystemDeploy contract. Set into state with `etch` to avoid
     ///         mutating any nonces. MUST not have constructor logic.
     SystemDeploy internal constant deploy =
         SystemDeploy(address(uint160(uint256(keccak256(abi.encode("optimism.deploy"))))));
-
-    /// @notice The address of the ForkLive contract. Set into state with `etch` to avoid
-    ///         mutating any nonces. MUST not have constructor logic.
-    ForkLive internal constant forkLive =
-        ForkLive(address(uint160(uint256(keccak256(abi.encode("optimism.forklive"))))));
 
     /// @notice The address of the Artifacts contract. Set into state by SystemDeploy.setUp() with `etch` to avoid
     ///         mutating any nonces. MUST not have constructor logic.
@@ -124,43 +114,22 @@ abstract contract Setup is FeatureFlags {
     INitroValidator nitroValidator;
     TEEProverRegistry teeProverRegistry;
 
-    /// @notice Indicates whether a test is running against a forked production network.
-    function isForkTest() public view returns (bool) {
-        return Config.forkTest();
-    }
-
-    /// @dev Deploys the SystemDeploy and ForkLive setup contracts by fetching the bytecode dynamically using
+    /// @dev Deploys the SystemDeploy setup contract by fetching the bytecode dynamically using
     ///      `vm.getDeployedCode()` and etching it into the state.
-    ///      This enables us to avoid including the bytecode of those contracts in the bytecode of this contract.
-    ///      If the bytecode of those contracts was included in this contract, then it will double
+    ///      This enables us to avoid including the bytecode of that contract in the bytecode of this contract.
+    ///      If the bytecode of that contract was included in this contract, then it will double
     ///      the compile time and bloat all of the test contract artifacts since they
     ///      will also need to include the bytecode for the SystemDeploy contract.
     ///      This is a hack as we are pushing solidity to the edge.
     function setUp() public virtual {
         console.log("Setup: L1 setup start!");
 
-        bool forkTest = isForkTest();
-        if (forkTest) {
-            vm.createSelectFork(Config.forkRpcUrl(), Config.forkBlockNumber());
-            console.log("Setup: fork selected!");
-            require(
-                block.chainid == ETH_SEPOLIA_CHAIN_ID || block.chainid == ETH_MAINNET_CHAIN_ID,
-                "Setup: ETH_RPC_URL must be set to a production (Sepolia or Mainnet) RPC URL"
-            );
-        }
-
         // Etch the contracts used to setup the test environment
         DeployUtils.etchLabelAndAllowCheatcodes({ _etchTo: address(deploy), _cname: "SystemDeploy" });
-        DeployUtils.etchLabelAndAllowCheatcodes({ _etchTo: address(forkLive), _cname: "ForkLive" });
 
         deploy.setUp();
 
         console.log("Setup: L1 setup done!");
-
-        if (forkTest) {
-            console.log("Setup: fork test detected, skipping L2 genesis generation");
-            return;
-        }
 
         console.log("Setup: L2 setup start!");
         DeployUtils.etchLabelAndAllowCheatcodes({ _etchTo: address(l2Genesis), _cname: "L2Genesis" });
@@ -174,44 +143,12 @@ abstract contract Setup is FeatureFlags {
         }
     }
 
-    /// @dev Skips tests when running against a forked production network.
-    function skipIfForkTest(string memory message) public {
-        if (isForkTest()) {
-            vm.skip(true);
-            console.log(string.concat("Skipping fork test: ", message));
-        }
-    }
-
-    /// @dev Skips tests when running against a forked production network using the superchain ops repo.
-    function skipIfOpsRepoTest(string memory message) public {
-        if (forkLive.useOpsRepo()) {
-            vm.skip(true);
-            console.log(string.concat("Skipping ops repo test: ", message));
-        }
-    }
-
-    /// @dev Returns early when running against a forked production network. Useful for allowing a portion of a test
-    ///      to run.
-    function returnIfForkTest(string memory message) public view {
-        if (isForkTest()) {
-            console.log(string.concat("Returning early from fork test: ", message));
-            assembly {
-                return(0, 0)
-            }
-        }
-    }
-
     /// @dev Sets up the L1 contracts.
     function L1() public {
         console.log("Setup: creating L1 deployments");
         vm.etch(Preinstalls.DeterministicDeploymentProxy, Preinstalls.DeterministicDeploymentProxyCode);
 
-        bool forkTest = isForkTest();
-        if (forkTest) {
-            forkLive.run();
-        } else {
-            deploy.run();
-        }
+        deploy.run();
 
         console.log("Setup: completed L1 deployment, registering addresses now");
 
@@ -230,9 +167,7 @@ abstract contract Setup is FeatureFlags {
         anchorStateRegistry = IAnchorStateRegistry(artifacts.mustGetAddress("AnchorStateRegistryProxy"));
         disputeGameFactory = IDisputeGameFactory(artifacts.mustGetAddress("DisputeGameFactoryProxy"));
         delayedWeth = IDelayedWETH(artifacts.mustGetAddress("DelayedWETHProxy"));
-        // Use getAddress instead of mustGetAddress because forked production chains predating
-        // ProtocolVersions won't have the proxy; those return address(0) rather than reverting.
-        protocolVersions = IProtocolVersions(artifacts.getAddress("ProtocolVersionsProxy"));
+        protocolVersions = IProtocolVersions(artifacts.mustGetAddress("ProtocolVersionsProxy"));
         proxyAdmin = IProxyAdmin(artifacts.mustGetAddress("ProxyAdmin"));
         proxyAdminOwner = proxyAdmin.owner();
         nitroValidator = INitroValidator(artifacts.getAddress("NitroValidator"));
@@ -246,12 +181,6 @@ abstract contract Setup is FeatureFlags {
 
     /// @dev Sets up the L2 contracts. Depends on `L1()` being called first.
     function L2() public {
-        // Fork tests focus on L1 contracts so there is no need to do all the work of setting up L2.
-        if (isForkTest()) {
-            console.log("Setup: fork test detected, skipping L2 setup");
-            return;
-        }
-
         console.log("Setup: creating L2 genesis with fork %s", l2Fork.toString());
         DeployConfig cfg = deploy.cfg();
         l2Genesis.run(
