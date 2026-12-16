@@ -16,7 +16,7 @@ contract ResolvedDelegateProxy_SimpleImplementation_Harness {
     }
 }
 
-abstract contract ResolvedDelegateProxy_TestBase is Test {
+abstract contract ResolvedDelegateProxy_TestInit is Test {
     string internal constant IMPLEMENTATION_NAME = "SimpleImplementation";
 
     function _deployAddressManager() internal returns (IAddressManager) {
@@ -48,7 +48,7 @@ abstract contract ResolvedDelegateProxy_TestBase is Test {
     }
 }
 
-contract ResolvedDelegateProxy_Fallback_Test is ResolvedDelegateProxy_TestBase {
+contract ResolvedDelegateProxy_Fallback_Test is ResolvedDelegateProxy_TestInit {
     IAddressManager internal addressManager;
     ResolvedDelegateProxy_SimpleImplementation_Harness internal impl;
     IResolvedDelegateProxy internal proxy;
@@ -73,7 +73,7 @@ contract ResolvedDelegateProxy_Fallback_Test is ResolvedDelegateProxy_TestBase {
     }
 }
 
-contract ResolvedDelegateProxy_FallbackNoImplementation_Test is ResolvedDelegateProxy_TestBase {
+contract ResolvedDelegateProxy_Fallback_NoImplementation_Test is ResolvedDelegateProxy_TestInit {
     function test_fallback_addressManagerNotSet_reverts() public {
         IResolvedDelegateProxy proxy = _deployProxy(_deployAddressManager());
 

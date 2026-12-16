@@ -19,7 +19,7 @@ import { ReentrancyGuard } from "lib/solady/src/utils/ReentrancyGuard.sol";
 import { BaseTest } from "./BaseTest.t.sol";
 
 /// @notice Bond recipient mock that can reject ETH transfers or attempt reentrant `claimCredit()` on payout.
-contract BondRecipientMock {
+contract AggregateVerifier_BondRecipient_Harness {
     bool public rejectEth;
     bool public reenterOnReceive;
     bool public reentered;
@@ -50,7 +50,7 @@ contract BondRecipientMock {
     }
 }
 
-contract AggregateVerifierTest is BaseTest {
+contract AggregateVerifier_Uncategorized_Test is BaseTest {
     using LibClone for address;
 
     uint256 private constant FAST_BLOCK_UPGRADE_INDEX = 13;
@@ -63,13 +63,13 @@ contract AggregateVerifierTest is BaseTest {
         aggregateVerifierImpl = AggregateVerifier(address(factory.gameImpls(GameTypes.AGGREGATE_VERIFIER)));
     }
 
-    function testInitializeWithTEEProof() public {
+    function test_initialize_withTEEProof_succeeds() public {
         _createAndAssertInitializedGame(
             "tee-proof", AggregateVerifier.ProofType.TEE, TEE_PROVER, TEE_PROVER, address(0)
         );
     }
 
-    function testInitializeWithZKProof() public {
+    function test_initialize_withZKProof_succeeds() public {
         _createAndAssertInitializedGame("zk-proof", AggregateVerifier.ProofType.ZK, ZK_PROVER, address(0), ZK_PROVER);
     }
 
@@ -224,7 +224,7 @@ contract AggregateVerifierTest is BaseTest {
 
     /// @notice The one game whose range contains the activation block starts before it, so it is
     ///         proven under the slow-block interval.
-    function test_initialize_straddlingGame_usesSlowInterval_succeeds() public {
+    function test_initialize_straddlingGameSlowInterval_succeeds() public {
         // Activation block 50 falls inside the first game's [0, 100) range.
         _importSpeedupSchedule(L2_GENESIS_TIMESTAMP + 100);
         _assertIntervals(0, SLOW_BLOCK_INTERVAL, SLOW_INTERMEDIATE_BLOCK_INTERVAL);
@@ -402,7 +402,7 @@ contract AggregateVerifierTest is BaseTest {
         _createSingleBlockGame(overflowingBlock, parent);
     }
 
-    function testInitializeFailsIfInvalidCallDataSize() public {
+    function test_initialize_invalidCallDataSize_reverts() public {
         Claim rootClaim = _advanceL2BlockAndClaim();
 
         vm.deal(TEE_PROVER, INIT_BOND);
@@ -414,7 +414,7 @@ contract AggregateVerifierTest is BaseTest {
         factory.createWithInitData{ value: INIT_BOND }(GameTypes.AGGREGATE_VERIFIER, rootClaim, extraData, initData);
     }
 
-    function testUpdatingAnchorStateRegistryWithTEEProof() public {
+    function test_resolve_anchorStateRegistryWithTEEProof_succeeds() public {
         Claim rootClaim = _advanceL2BlockAndClaim();
         bytes memory proof = _generateProof("tee-proof", AggregateVerifier.ProofType.TEE);
 
@@ -436,7 +436,7 @@ contract AggregateVerifierTest is BaseTest {
         _assertAnchorRoot(rootClaim);
     }
 
-    function testUpdatingAnchorStateRegistryWithZKProof() public {
+    function test_resolve_anchorStateRegistryWithZKProof_succeeds() public {
         Claim rootClaim = _advanceL2BlockAndClaim();
         bytes memory proof = _generateProof("zk-proof", AggregateVerifier.ProofType.ZK);
 
@@ -455,7 +455,7 @@ contract AggregateVerifierTest is BaseTest {
         _assertAnchorRoot(rootClaim);
     }
 
-    function testUpdatingAnchorStateRegistryWithBothProofs() public {
+    function test_resolve_anchorStateRegistryWithBothProofs_succeeds() public {
         Claim rootClaim = _advanceL2BlockAndClaim();
         bytes memory teeProof = _generateProof("tee-proof", AggregateVerifier.ProofType.TEE);
         bytes memory zkProof = _generateProof("zk-proof", AggregateVerifier.ProofType.ZK);
@@ -478,7 +478,7 @@ contract AggregateVerifierTest is BaseTest {
         _claimCreditAfterDelay(game);
     }
 
-    function testProofCannotIncreaseExpectedResolution() public {
+    function test_verifyProposal_cannotIncreaseExpectedResolution_succeeds() public {
         Claim rootClaim = _advanceL2BlockAndClaim();
         bytes memory teeProof = _generateProof("tee-proof", AggregateVerifier.ProofType.TEE);
         bytes memory zkProof = _generateProof("zk-proof", AggregateVerifier.ProofType.ZK);
@@ -503,7 +503,7 @@ contract AggregateVerifierTest is BaseTest {
         _assertStatus(game, GameStatus.DEFENDER_WINS);
     }
 
-    function testCannotCreateSameProposal() public {
+    function test_create_sameProposal_reverts() public {
         Claim rootClaim = _advanceL2BlockAndClaim();
         bytes memory teeProof = _generateProof("tee-proof", AggregateVerifier.ProofType.TEE);
         bytes memory zkProof = _generateProof("zk-proof", AggregateVerifier.ProofType.ZK);
@@ -521,7 +521,7 @@ contract AggregateVerifierTest is BaseTest {
     ///         `AnchorStateRegistry.isGameRegistered`, which checks `DisputeGameFactory.games(...) == parent`.
     /// @dev Parent is a real `AggregateVerifier` clone initialized like a factory game, but deployed without
     ///      `_finalizeGameCreation`, so the factory UUID mapping has no entry.
-    function testInitializeFailsIfParentGameNotFactoryRegistered() public {
+    function test_initialize_parentGameNotFactoryRegistered_reverts() public {
         currentL2BlockNumber += SLOW_BLOCK_INTERVAL;
 
         Claim parentRootClaim = Claim.wrap(keccak256(abi.encode(currentL2BlockNumber, "parent")));
@@ -546,7 +546,7 @@ contract AggregateVerifierTest is BaseTest {
         );
     }
 
-    function testVerifyFailsWithL1OriginInFuture() public {
+    function test_verifyProposal_l1OriginInFuture_reverts() public {
         Claim rootClaim = _advanceL2BlockAndClaim();
         uint256 l1OriginNumber = block.number + 1;
         bytes32 l1OriginHash = bytes32(uint256(1));
@@ -560,7 +560,7 @@ contract AggregateVerifierTest is BaseTest {
         );
     }
 
-    function testVerifyFailsWithL1OriginTooOld() public {
+    function test_verifyProposal_l1OriginTooOld_reverts() public {
         Claim rootClaim = _advanceL2BlockAndClaim();
 
         vm.roll(block.number + 300);
@@ -577,7 +577,7 @@ contract AggregateVerifierTest is BaseTest {
         );
     }
 
-    function testVerifyFailsWithL1OriginHashMismatch() public {
+    function test_verifyProposal_l1OriginHashMismatch_reverts() public {
         Claim rootClaim = _advanceL2BlockAndClaim();
         uint256 l1OriginNumber = block.number - 1;
         bytes32 wrongHash = bytes32(uint256(0xdeadbeef));
@@ -592,7 +592,7 @@ contract AggregateVerifierTest is BaseTest {
         );
     }
 
-    function testVerifyWithBlockhashWindow() public {
+    function test_verifyProposal_blockhashWindow_succeeds() public {
         Claim rootClaim = _advanceL2BlockAndClaim();
 
         vm.roll(block.number + 100);
@@ -607,7 +607,7 @@ contract AggregateVerifierTest is BaseTest {
         );
     }
 
-    function testVerifyWithEIP2935Window() public {
+    function test_verifyProposal_eip2935Window_succeeds() public {
         Claim rootClaim = _advanceL2BlockAndClaim();
 
         vm.roll(block.number + 300);
@@ -624,14 +624,14 @@ contract AggregateVerifierTest is BaseTest {
         );
     }
 
-    function testDeployWithInvalidBlockIntervals() public {
+    function test_constructor_invalidBlockIntervals_reverts() public {
         _expectDeployWithInvalidBlockIntervalsReverts(0, SLOW_INTERMEDIATE_BLOCK_INTERVAL);
         _expectDeployWithInvalidBlockIntervalsReverts(SLOW_BLOCK_INTERVAL, 0);
         _expectDeployWithInvalidBlockIntervalsReverts(3, 2);
     }
 
     function test_claimCredit_transferFailureRollsBack_succeeds() public {
-        BondRecipientMock recipient = new BondRecipientMock();
+        AggregateVerifier_BondRecipient_Harness recipient = new AggregateVerifier_BondRecipient_Harness();
         recipient.setRejectEth(true);
 
         Claim rootClaim = _advanceL2BlockAndClaim();
@@ -659,7 +659,7 @@ contract AggregateVerifierTest is BaseTest {
     }
 
     function test_claimCredit_reentrancy_reverts() public {
-        BondRecipientMock recipient = new BondRecipientMock();
+        AggregateVerifier_BondRecipient_Harness recipient = new AggregateVerifier_BondRecipient_Harness();
 
         Claim rootClaim = _advanceL2BlockAndClaim();
         bytes memory proof = _generateProof("tee-proof-reenter", AggregateVerifier.ProofType.TEE);

@@ -22,6 +22,16 @@ src_validation = [
     "test/universal/ExtendedPause.t.sol",       # Tests extended functionality
     "test/vendor/Initializable.t.sol",          # Tests external vendor code
     "test/vendor/InitializableOZv5.t.sol",      # Tests external vendor code
+    "test/deploy/",                               # Deployment script tests - no direct src counterpart
+    "test/setup/",                                # Fork/setup script tests - no direct src counterpart
+    "test/universal/MultisigScript.t.sol",        # Tests scripts/universal/MultisigScript.sol
+    "test/universal/MultisigScriptDeposit.t.sol", # Tests scripts/universal/MultisigScriptDeposit.sol
+    "test/utils/CBMulticall.t.sol",               # Tests src/universal/CBMulticall.sol
+    "test/L1/proofs/BaseTest.t.sol",              # Shared base test harness for multiproof tests
+    "test/L1/proofs/Challenge.t.sol",             # Scenario tests for AggregateVerifier.challenge
+    "test/L1/proofs/Nullify.t.sol",               # Scenario tests for AggregateVerifier.nullify
+    "test/L1/proofs/TEEProverRegistry.t.sol",     # Tests src/L1/proofs/tee/TEEProverRegistry.sol
+    "test/L1/proofs/TEEVerifier.t.sol",           # Tests src/L1/proofs/tee/TEEVerifier.sol
 ]
 
 # PATHS EXCLUDED FROM CONTRACT NAME FILE PATH VALIDATION:

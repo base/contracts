@@ -14,7 +14,7 @@ import { BaseTest } from "./BaseTest.t.sol";
 contract ChallengeTest is BaseTest {
     uint256 private constant LAST_INTERMEDIATE_ROOT_INDEX = SLOW_BLOCK_INTERVAL / SLOW_INTERMEDIATE_BLOCK_INTERVAL - 1;
 
-    function testChallengeTEEProofWithZKProof() public {
+    function test_challenge_teeProofWithZKProof_succeeds() public {
         AggregateVerifier game =
             _createGame(TEE_PROVER, "tee", "tee-proof", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry));
 
@@ -25,7 +25,7 @@ contract ChallengeTest is BaseTest {
         _resolveAfterSlowDelayAndClaim(game, GameStatus.CHALLENGER_WINS, ZK_PROVER);
     }
 
-    function testChallengeFailsIfNoTEEProof() public {
+    function test_challenge_noTEEProof_reverts() public {
         AggregateVerifier game =
             _createGame(ZK_PROVER, "zk1", "zk-proof-1", AggregateVerifier.ProofType.ZK, address(anchorStateRegistry));
 
@@ -35,7 +35,7 @@ contract ChallengeTest is BaseTest {
         _challenge(game, AggregateVerifier.ProofType.ZK, bytes32(0));
     }
 
-    function testChallengeFailsIfNotZKProof() public {
+    function test_challenge_notZKProof_reverts() public {
         AggregateVerifier game = _createGame(
             TEE_PROVER, "tee1", "tee-proof-1", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry)
         );
@@ -44,7 +44,7 @@ contract ChallengeTest is BaseTest {
         _challenge(game, AggregateVerifier.ProofType.TEE, bytes32(0));
     }
 
-    function testChallengeFailsIfGameAlreadyResolved() public {
+    function test_challenge_gameAlreadyResolved_reverts() public {
         AggregateVerifier game =
             _createGame(TEE_PROVER, "tee", "tee-proof", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry));
 
@@ -55,7 +55,7 @@ contract ChallengeTest is BaseTest {
         _challenge(game, AggregateVerifier.ProofType.ZK, bytes32(0));
     }
 
-    function testChallengeFailsIfParentGameStatusIsChallenged() public {
+    function test_challenge_parentGameChallenged_reverts() public {
         AggregateVerifier parentGame = _createGame(
             TEE_PROVER, "tee", "parent-proof", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry)
         );
@@ -69,7 +69,7 @@ contract ChallengeTest is BaseTest {
         _challenge(childGame, AggregateVerifier.ProofType.ZK, bytes32(0));
     }
 
-    function testChallengeFailsIfGameItselfIsBlacklisted() public {
+    function test_challenge_gameBlacklisted_reverts() public {
         AggregateVerifier game =
             _createGame(TEE_PROVER, "tee", "tee-proof", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry));
 
@@ -79,7 +79,7 @@ contract ChallengeTest is BaseTest {
         _challenge(game, AggregateVerifier.ProofType.ZK, bytes32(0));
     }
 
-    function testChallengeFailsAfterTEENullification() public {
+    function test_challenge_afterTEENullification_reverts() public {
         AggregateVerifier game = _createGame(
             TEE_PROVER, "tee1", "tee-proof-1", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry)
         );
@@ -91,7 +91,7 @@ contract ChallengeTest is BaseTest {
         _challenge(game, AggregateVerifier.ProofType.ZK, bytes32(0));
     }
 
-    function testChallengeFailsAfterZKNullification() public {
+    function test_challenge_afterZKNullification_reverts() public {
         AggregateVerifier game =
             _createGame(ZK_PROVER, "tee", "tee-proof", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry));
 
@@ -101,7 +101,7 @@ contract ChallengeTest is BaseTest {
         _challenge(game, AggregateVerifier.ProofType.ZK, _claim("zk3").raw());
     }
 
-    function testChallengeRemovedWhenZkVerifierNullifiedByOtherGame() public {
+    function test_challenge_removedWhenZkVerifierNullified_succeeds() public {
         AggregateVerifier gameA = _createGame(
             TEE_PROVER, "tee-challenge", "tee-ch-a", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry)
         );
@@ -122,7 +122,7 @@ contract ChallengeTest is BaseTest {
         _resolveAfterSlowDelayAndClaim(gameA, GameStatus.DEFENDER_WINS, TEE_PROVER);
     }
 
-    function testChallengeWinsWhenSharedTeeVerifierNullifiedByOtherGame() public {
+    function test_challenge_winsWhenSharedTeeVerifierNullified_succeeds() public {
         AggregateVerifier gameA = _createGame(
             TEE_PROVER,
             "tee-challenge-tee-null",

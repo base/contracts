@@ -79,25 +79,25 @@ contract TEEVerifierTest is Test {
         );
     }
 
-    function testVerifyValidSignature() public view {
+    function test_verify_validSignature_succeeds() public view {
         assertTrue(verifier.verify(_proofFor(PROPOSER, SIGNER_PRIVATE_KEY, TEST_JOURNAL), IMAGE_ID, TEST_JOURNAL));
     }
 
-    function testVerifyFailsWithInvalidSignature() public {
+    function test_verify_invalidSignature_reverts() public {
         bytes memory proofBytes = abi.encodePacked(PROPOSER, bytes32(0), bytes32(0), uint8(27));
 
         vm.expectRevert(TEEVerifier.InvalidSignature.selector);
         verifier.verify(proofBytes, IMAGE_ID, TEST_JOURNAL);
     }
 
-    function testVerifyFailsWithInvalidProposer() public {
+    function test_verify_invalidProposer_reverts() public {
         bytes memory proofBytes = _proofFor(address(0), SIGNER_PRIVATE_KEY, TEST_JOURNAL);
 
         vm.expectRevert(abi.encodeWithSelector(TEEVerifier.InvalidProposer.selector, address(0)));
         verifier.verify(proofBytes, IMAGE_ID, TEST_JOURNAL);
     }
 
-    function testVerifyFailsWithUnregisteredSigner() public {
+    function test_verify_unregisteredSigner_reverts() public {
         uint256 unregisteredKey = 0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef;
         address unregisteredSigner = vm.addr(unregisteredKey);
 
@@ -105,13 +105,13 @@ contract TEEVerifierTest is Test {
         verifier.verify(_proofFor(PROPOSER, unregisteredKey, TEST_JOURNAL), IMAGE_ID, TEST_JOURNAL);
     }
 
-    function testVerifyFailsWithImageIdMismatch() public {
+    function test_verify_imageIdMismatch_reverts() public {
         bytes32 wrongImageId = keccak256("different-image");
         vm.expectRevert(abi.encodeWithSelector(TEEVerifier.ImageIdMismatch.selector, IMAGE_ID, wrongImageId));
         verifier.verify(_proofFor(PROPOSER, SIGNER_PRIVATE_KEY, TEST_JOURNAL), wrongImageId, TEST_JOURNAL);
     }
 
-    function testVerifyFailsWithInvalidProofFormat() public {
+    function test_verify_invalidProofFormat_reverts() public {
         bytes memory shortProof = new bytes(50);
 
         vm.expectRevert(TEEVerifier.InvalidProofFormat.selector);
@@ -133,7 +133,7 @@ contract TEEVerifierTest is Test {
         verifier.verify(proofBytes, IMAGE_ID, TEST_JOURNAL);
     }
 
-    function testConstants() public view {
+    function test_constants_succeeds() public view {
         assertEq(address(verifier.TEE_PROVER_REGISTRY()), address(teeProverRegistry));
         assertEq(verifier.version(), "0.2.1");
     }

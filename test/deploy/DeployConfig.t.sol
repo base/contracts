@@ -36,14 +36,14 @@ contract DeployConfig_Test is Test {
         assertEq(schedule[3], 1_710_374_401);
     }
 
-    function test_readSchedule_omitted_defaultsToEmpty_succeeds() public {
+    function test_readSchedule_omittedDefaultsToEmpty_succeeds() public {
         cfg.readSchedule('{"l1ChainId":1}');
 
         assertEq(cfg.protocolVersionsInitialSchedule().length, 0);
     }
 
     /// @dev Config state is reused across reads, so a second read must replace rather than append.
-    function test_readSchedule_twice_replacesSchedule_succeeds() public {
+    function test_readSchedule_twiceReplacesSchedule_succeeds() public {
         cfg.readSchedule('{"protocolVersionsInitialSchedule":[1686789347,1704992401]}');
         cfg.readSchedule('{"protocolVersionsInitialSchedule":[1710374401]}');
 
@@ -75,7 +75,7 @@ contract DeployConfig_Test is Test {
 
     /// @notice The shipped configs describe chains without a recorded history, so the imported schedule stays empty.
     /// The minimum protocol version is required even without recorded upgrade history.
-    function test_read_localConfig_leavesScheduleEmptyWithMinimumVersionSet_succeeds() public {
+    function test_read_localConfigEmptySchedule_succeeds() public {
         cfg.read("deploy-config/local.json");
 
         assertEq(cfg.protocolVersionsInitialSchedule().length, 0);

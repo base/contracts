@@ -25,7 +25,7 @@ contract OptimismMintableERC20_Permit2_Test is OptimismMintableERC20_TestInit {
         _bridgeMint(alice, 100);
 
         vm.prank(L2Token.PERMIT2());
-        L2Token.transferFrom(alice, bob, 100);
+        assertTrue(L2Token.transferFrom(alice, bob, 100));
         assertEq(L2Token.balanceOf(bob), 100);
     }
 }
@@ -96,9 +96,9 @@ contract OptimismMintableERC20_SupportsInterface_Test is OptimismMintableERC20_T
     }
 }
 
-/// @title OptimismMintableERC20_Getters_Test
+/// @title OptimismMintableERC20_Uncategorized_Test
 /// @notice Tests getter and legacy getter functions of the `OptimismMintableERC20` contract.
-contract OptimismMintableERC20_Getters_Test is OptimismMintableERC20_TestInit {
+contract OptimismMintableERC20_Uncategorized_Test is OptimismMintableERC20_TestInit {
     function test_getters_succeeds() external view {
         assertEq(L2Token.REMOTE_TOKEN(), address(L1Token));
         assertEq(L2Token.remoteToken(), address(L1Token));

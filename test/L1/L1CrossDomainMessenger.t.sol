@@ -382,7 +382,7 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
 
         // Replay permissionlessly from cold state through a relayer contract hop within EIP-7825,
         // verifying the target actually receives at least `_maxMinGas`.
-        SimpleRelayer relayer = new SimpleRelayer();
+        L1CrossDomainMessenger_SimpleRelayer_Harness relayer = new L1CrossDomainMessenger_SimpleRelayer_Harness();
         bytes memory relayerCalldata = abi.encodeCall(relayer.relay, (address(l2CrossDomainMessenger), replayCalldata));
         (uint256 relayerIntrinsic, uint256 relayerFloor) = _eip7623Gas(relayerCalldata);
 
@@ -419,7 +419,7 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
 }
 
 /// @notice Minimal relayer / smart-wallet hop helper for testing L2 replay headroom under EIP-7825.
-contract SimpleRelayer {
+contract L1CrossDomainMessenger_SimpleRelayer_Harness {
     function relay(address _target, bytes calldata _data) external returns (bool) {
         (bool ok,) = _target.call(_data);
         require(ok, "SimpleRelayer: call failed");

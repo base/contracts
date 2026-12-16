@@ -8,9 +8,9 @@ import { IFeeVault, Types } from "interfaces/L2/IFeeVault.sol";
 import { IStandardBridge } from "interfaces/universal/IStandardBridge.sol";
 import { Predeploys } from "src/libraries/Predeploys.sol";
 
-/// @title FeeDisburserTest
+/// @title FeeDisburser_Uncategorized_Test
 /// @notice Comprehensive unit and fuzz tests for the FeeDisburser contract
-contract FeeDisburserTest is Test {
+contract FeeDisburser_Uncategorized_Test is Test {
     // Events (must match FeeDisburser.sol)
     event FeesDisbursed(uint256 disbursementTime, uint256 deprecated, uint256 totalFeesDisbursed);
     event FeesReceived(address indexed sender, uint256 amount);
@@ -101,7 +101,7 @@ contract FeeDisburserTest is Test {
     //                    Constructor Tests
     // ============================================================
 
-    function test_constructor_success() public {
+    function test_constructor_succeeds() public {
         FeeDisburser newDisburser = new FeeDisburser(L1_WALLET, DEFAULT_DISBURSEMENT_INTERVAL);
 
         assertEq(newDisburser.L1_WALLET(), L1_WALLET);
@@ -110,28 +110,28 @@ contract FeeDisburserTest is Test {
         assertEq(newDisburser.lastDisbursementTime(), 0);
     }
 
-    function test_constructor_success_exactlyMinimumInterval() public {
+    function test_constructor_exactlyMinimumInterval_succeeds() public {
         FeeDisburser newDisburser = new FeeDisburser(L1_WALLET, 24 hours);
         assertEq(newDisburser.FEE_DISBURSEMENT_INTERVAL(), 24 hours);
     }
 
-    function test_constructor_success_largeInterval() public {
+    function test_constructor_largeInterval_succeeds() public {
         uint256 largeInterval = 365 days;
         FeeDisburser newDisburser = new FeeDisburser(L1_WALLET, largeInterval);
         assertEq(newDisburser.FEE_DISBURSEMENT_INTERVAL(), largeInterval);
     }
 
-    function test_constructor_revert_zeroAddress() public {
+    function test_constructor_zeroAddress_reverts() public {
         vm.expectRevert(FeeDisburser.ZeroAddress.selector);
         new FeeDisburser(address(0), DEFAULT_DISBURSEMENT_INTERVAL);
     }
 
-    function test_constructor_revert_intervalTooLow() public {
+    function test_constructor_intervalTooLow_reverts() public {
         vm.expectRevert(FeeDisburser.IntervalTooLow.selector);
         new FeeDisburser(L1_WALLET, 24 hours - 1);
     }
 
-    function test_constructor_revert_intervalZero() public {
+    function test_constructor_intervalZero_reverts() public {
         vm.expectRevert(FeeDisburser.IntervalTooLow.selector);
         new FeeDisburser(L1_WALLET, 0);
     }
@@ -140,7 +140,7 @@ contract FeeDisburserTest is Test {
     //                    disburseFees Tests
     // ============================================================
 
-    function test_disburseFees_success_noFees() public {
+    function test_disburseFees_noFees_succeeds() public {
         // Don't setup any vault withdrawals - all vaults have 0 balance
         vm.deal(Predeploys.SEQUENCER_FEE_WALLET, 0);
         vm.deal(Predeploys.BASE_FEE_VAULT, 0);
@@ -154,7 +154,7 @@ contract FeeDisburserTest is Test {
         assertEq(feeDisburser.lastDisbursementTime(), 0);
     }
 
-    function test_disburseFees_success_sequencerFeesOnly() public {
+    function test_disburseFees_sequencerFeesOnly_succeeds() public {
         uint256 feeAmount = DEFAULT_MIN_WITHDRAWAL;
 
         _mockVaultWithdrawal(Predeploys.SEQUENCER_FEE_WALLET, feeAmount);
@@ -170,7 +170,7 @@ contract FeeDisburserTest is Test {
         assertEq(feeDisburser.lastDisbursementTime(), block.timestamp);
     }
 
-    function test_disburseFees_success_baseFeesOnly() public {
+    function test_disburseFees_baseFeesOnly_succeeds() public {
         uint256 feeAmount = DEFAULT_MIN_WITHDRAWAL;
 
         vm.deal(Predeploys.SEQUENCER_FEE_WALLET, 0);
@@ -186,7 +186,7 @@ contract FeeDisburserTest is Test {
         assertEq(feeDisburser.lastDisbursementTime(), block.timestamp);
     }
 
-    function test_disburseFees_success_l1FeesOnly() public {
+    function test_disburseFees_l1FeesOnly_succeeds() public {
         uint256 feeAmount = DEFAULT_MIN_WITHDRAWAL;
 
         vm.deal(Predeploys.SEQUENCER_FEE_WALLET, 0);
@@ -202,7 +202,7 @@ contract FeeDisburserTest is Test {
         assertEq(feeDisburser.lastDisbursementTime(), block.timestamp);
     }
 
-    function test_disburseFees_success_allVaults() public {
+    function test_disburseFees_allVaults_succeeds() public {
         uint256 sequencerFees = DEFAULT_MIN_WITHDRAWAL;
         uint256 baseFees = DEFAULT_MIN_WITHDRAWAL * 2;
         uint256 l1Fees = DEFAULT_MIN_WITHDRAWAL * 3;
@@ -221,7 +221,7 @@ contract FeeDisburserTest is Test {
         assertEq(feeDisburser.lastDisbursementTime(), block.timestamp);
     }
 
-    function test_disburseFees_success_belowMinWithdrawal() public {
+    function test_disburseFees_belowMinWithdrawal_succeeds() public {
         // All vaults below minimum - no withdrawal should occur
         vm.deal(Predeploys.SEQUENCER_FEE_WALLET, DEFAULT_MIN_WITHDRAWAL - 1);
         vm.deal(Predeploys.BASE_FEE_VAULT, DEFAULT_MIN_WITHDRAWAL - 1);
@@ -234,7 +234,7 @@ contract FeeDisburserTest is Test {
         assertEq(feeDisburser.lastDisbursementTime(), 0);
     }
 
-    function test_disburseFees_success_partialWithdrawal() public {
+    function test_disburseFees_partialWithdrawal_succeeds() public {
         // Only sequencer vault has enough
         uint256 sequencerFees = DEFAULT_MIN_WITHDRAWAL;
 
@@ -249,7 +249,7 @@ contract FeeDisburserTest is Test {
         feeDisburser.disburseFees();
     }
 
-    function test_disburseFees_revert_intervalNotReached() public {
+    function test_disburseFees_intervalNotReached_reverts() public {
         // First successful disbursal
         _mockVaultWithdrawal(Predeploys.SEQUENCER_FEE_WALLET, DEFAULT_MIN_WITHDRAWAL);
         vm.deal(Predeploys.BASE_FEE_VAULT, 0);
@@ -264,7 +264,7 @@ contract FeeDisburserTest is Test {
         feeDisburser.disburseFees();
     }
 
-    function test_disburseFees_revert_intervalNotReached_oneSecondBefore() public {
+    function test_disburseFees_oneSecondBeforeInterval_reverts() public {
         // First disbursal
         _mockVaultWithdrawal(Predeploys.SEQUENCER_FEE_WALLET, DEFAULT_MIN_WITHDRAWAL);
         vm.deal(Predeploys.BASE_FEE_VAULT, 0);
@@ -281,7 +281,7 @@ contract FeeDisburserTest is Test {
         feeDisburser.disburseFees();
     }
 
-    function test_disburseFees_success_exactlyAtInterval() public {
+    function test_disburseFees_exactlyAtInterval_succeeds() public {
         // First disbursal
         _mockVaultWithdrawal(Predeploys.SEQUENCER_FEE_WALLET, DEFAULT_MIN_WITHDRAWAL);
         vm.deal(Predeploys.BASE_FEE_VAULT, 0);
@@ -305,7 +305,7 @@ contract FeeDisburserTest is Test {
         assertEq(feeDisburser.lastDisbursementTime(), firstDisbursementTime + DEFAULT_DISBURSEMENT_INTERVAL);
     }
 
-    function test_disburseFees_success_multipleDisbursements() public {
+    function test_disburseFees_multipleDisbursements_succeeds() public {
         for (uint256 i = 0; i < 5; i++) {
             _mockVaultWithdrawal(Predeploys.SEQUENCER_FEE_WALLET, DEFAULT_MIN_WITHDRAWAL);
             vm.deal(Predeploys.BASE_FEE_VAULT, 0);
@@ -321,7 +321,7 @@ contract FeeDisburserTest is Test {
         }
     }
 
-    function test_disburseFees_revert_feeVaultWithdrawalToL1() public {
+    function test_disburseFees_feeVaultWithdrawalToL1_reverts() public {
         // Mock sequencer vault to withdraw to L1 instead of L2
         _mockFeeVault(
             Predeploys.SEQUENCER_FEE_WALLET, address(feeDisburser), DEFAULT_MIN_WITHDRAWAL, Types.WithdrawalNetwork.L1
@@ -331,7 +331,7 @@ contract FeeDisburserTest is Test {
         feeDisburser.disburseFees();
     }
 
-    function test_disburseFees_revert_feeVaultWrongRecipient() public {
+    function test_disburseFees_feeVaultWrongRecipient_reverts() public {
         // Mock sequencer vault with wrong recipient (ALICE instead of feeDisburser)
         _mockFeeVault(Predeploys.SEQUENCER_FEE_WALLET, ALICE, DEFAULT_MIN_WITHDRAWAL, Types.WithdrawalNetwork.L2);
 
@@ -339,7 +339,7 @@ contract FeeDisburserTest is Test {
         feeDisburser.disburseFees();
     }
 
-    function test_disburseFees_revert_baseFeeVaultWrongNetwork() public {
+    function test_disburseFees_baseFeeVaultWrongNetwork_reverts() public {
         // Sequencer is fine
         _mockFeeVault(
             Predeploys.SEQUENCER_FEE_WALLET, address(feeDisburser), DEFAULT_MIN_WITHDRAWAL, Types.WithdrawalNetwork.L2
@@ -355,7 +355,7 @@ contract FeeDisburserTest is Test {
         feeDisburser.disburseFees();
     }
 
-    function test_disburseFees_revert_l1FeeVaultWrongRecipient() public {
+    function test_disburseFees_l1FeeVaultWrongRecipient_reverts() public {
         // Sequencer and base are fine
         vm.deal(Predeploys.SEQUENCER_FEE_WALLET, 0);
         vm.deal(Predeploys.BASE_FEE_VAULT, 0);
@@ -371,7 +371,7 @@ contract FeeDisburserTest is Test {
     //                    receive() Tests
     // ============================================================
 
-    function test_receive_success_anyAddress() public {
+    function test_receive_anyAddress_succeeds() public {
         uint256 amount = 1 ether;
         vm.deal(ALICE, amount);
 
@@ -384,7 +384,7 @@ contract FeeDisburserTest is Test {
         assertEq(address(feeDisburser).balance, amount);
     }
 
-    function test_receive_success_sequencerFeeVault() public {
+    function test_receive_sequencerFeeVault_succeeds() public {
         uint256 amount = 5 ether;
         vm.deal(Predeploys.SEQUENCER_FEE_WALLET, amount);
 
@@ -395,7 +395,7 @@ contract FeeDisburserTest is Test {
         assertTrue(success);
     }
 
-    function test_receive_success_baseFeeVault() public {
+    function test_receive_baseFeeVault_succeeds() public {
         uint256 amount = 5 ether;
         vm.deal(Predeploys.BASE_FEE_VAULT, amount);
 
@@ -406,7 +406,7 @@ contract FeeDisburserTest is Test {
         assertTrue(success);
     }
 
-    function test_receive_success_l1FeeVault() public {
+    function test_receive_l1FeeVault_succeeds() public {
         uint256 amount = 5 ether;
         vm.deal(Predeploys.L1_FEE_VAULT, amount);
 
@@ -417,7 +417,7 @@ contract FeeDisburserTest is Test {
         assertTrue(success);
     }
 
-    function test_receive_success_zeroValue() public {
+    function test_receive_zeroValue_succeeds() public {
         _expectFeesReceived(ALICE, 0);
 
         vm.prank(ALICE);
@@ -425,7 +425,7 @@ contract FeeDisburserTest is Test {
         assertTrue(success);
     }
 
-    function test_receive_success_multipleDeposits() public {
+    function test_receive_multipleDeposits_succeeds() public {
         uint256 totalExpected = 0;
 
         for (uint256 i = 1; i <= 5; i++) {
@@ -445,7 +445,7 @@ contract FeeDisburserTest is Test {
     //                    Fuzz Tests
     // ============================================================
 
-    function testFuzz_constructor_validParams(address _l1Wallet, uint256 _interval) public {
+    function testFuzz_constructor_validParams_succeeds(address _l1Wallet, uint256 _interval) public {
         vm.assume(_l1Wallet != address(0));
         vm.assume(_interval >= 24 hours && _interval <= 365 days * 10); // Reasonable upper bound
 
@@ -455,14 +455,20 @@ contract FeeDisburserTest is Test {
         assertEq(newDisburser.FEE_DISBURSEMENT_INTERVAL(), _interval);
     }
 
-    function testFuzz_constructor_revert_intervalTooLow(uint256 _interval) public {
+    function testFuzz_constructor_intervalTooLow_reverts(uint256 _interval) public {
         vm.assume(_interval < 24 hours);
 
         vm.expectRevert(FeeDisburser.IntervalTooLow.selector);
         new FeeDisburser(L1_WALLET, _interval);
     }
 
-    function testFuzz_disburseFees_varyingAmounts(uint256 _sequencerFees, uint256 _baseFees, uint256 _l1Fees) public {
+    function testFuzz_disburseFees_varyingAmounts_succeeds(
+        uint256 _sequencerFees,
+        uint256 _baseFees,
+        uint256 _l1Fees
+    )
+        public
+    {
         // Bound fees to reasonable values to avoid overflow
         _sequencerFees = bound(_sequencerFees, 0, MAX_TEST_FEE);
         _baseFees = bound(_baseFees, 0, MAX_TEST_FEE);
@@ -504,7 +510,7 @@ contract FeeDisburserTest is Test {
         }
     }
 
-    function testFuzz_disburseFees_multipleIntervals(uint8 _numDisbursements) public {
+    function testFuzz_disburseFees_multipleIntervals_succeeds(uint8 _numDisbursements) public {
         uint256 numDisbursements = bound(_numDisbursements, 1, 10);
 
         for (uint256 i = 0; i < numDisbursements; i++) {
@@ -522,7 +528,7 @@ contract FeeDisburserTest is Test {
         }
     }
 
-    function testFuzz_receive_anyAmount(address _sender, uint256 _amount) public {
+    function testFuzz_receive_anyAmount_succeeds(address _sender, uint256 _amount) public {
         vm.assume(_sender != address(0));
         _amount = bound(_amount, 0, MAX_TEST_FEE);
         vm.deal(_sender, _amount);
@@ -536,7 +542,7 @@ contract FeeDisburserTest is Test {
         assertEq(address(feeDisburser).balance, _amount);
     }
 
-    function testFuzz_intervalEnforcement(uint256 _timeWarp) public {
+    function testFuzz_disburseFees_intervalEnforcement_succeeds(uint256 _timeWarp) public {
         // First disbursal
         _mockVaultWithdrawal(Predeploys.SEQUENCER_FEE_WALLET, DEFAULT_MIN_WITHDRAWAL);
         vm.deal(Predeploys.BASE_FEE_VAULT, 0);
@@ -571,7 +577,7 @@ contract FeeDisburserTest is Test {
     //                    Integration Tests
     // ============================================================
 
-    function test_integration_fullDisbursementCycle() public {
+    function test_disburseFees_fullDisbursementCycle_succeeds() public {
         // Setup realistic fee amounts
         uint256 sequencerFees = 100 ether;
         uint256 baseFees = 50 ether;
@@ -596,7 +602,7 @@ contract FeeDisburserTest is Test {
         assertEq(feeDisburser.lastDisbursementTime(), block.timestamp);
     }
 
-    function test_integration_noFeesDoesNotUpdateTimestamp() public {
+    function test_disburseFees_noFeesKeepsTimestamp_succeeds() public {
         // All vaults empty
         vm.deal(Predeploys.SEQUENCER_FEE_WALLET, 0);
         vm.deal(Predeploys.BASE_FEE_VAULT, 0);
@@ -621,7 +627,7 @@ contract FeeDisburserTest is Test {
     //                    Edge Case Tests
     // ============================================================
 
-    function test_edge_exactMinWithdrawalAmount() public {
+    function test_disburseFees_exactMinWithdrawalAmount_succeeds() public {
         // Test with exactly the minimum withdrawal amount
         _mockVaultWithdrawal(Predeploys.SEQUENCER_FEE_WALLET, DEFAULT_MIN_WITHDRAWAL);
         vm.deal(Predeploys.BASE_FEE_VAULT, 0);
@@ -634,7 +640,7 @@ contract FeeDisburserTest is Test {
         feeDisburser.disburseFees();
     }
 
-    function test_edge_oneWeiBelow() public {
+    function test_disburseFees_oneWeiBelowMinWithdrawal_succeeds() public {
         // Test with one wei below minimum - should not withdraw from any vault
         vm.deal(Predeploys.SEQUENCER_FEE_WALLET, DEFAULT_MIN_WITHDRAWAL - 1);
         vm.deal(Predeploys.BASE_FEE_VAULT, DEFAULT_MIN_WITHDRAWAL - 1);
@@ -645,7 +651,7 @@ contract FeeDisburserTest is Test {
         feeDisburser.disburseFees();
     }
 
-    function test_edge_veryLargeFees() public {
+    function test_disburseFees_veryLargeFees_succeeds() public {
         // Test with very large fee amounts
         uint256 largeFee = MAX_TEST_FEE; // 1 billion ETH
 
@@ -662,7 +668,7 @@ contract FeeDisburserTest is Test {
         feeDisburser.disburseFees();
     }
 
-    function test_edge_timestampAtMax() public {
+    function test_disburseFees_timestampAtMax_succeeds() public {
         // Test at maximum timestamp value (avoiding overflow)
         uint256 maxSafeTimestamp = type(uint256).max - DEFAULT_DISBURSEMENT_INTERVAL;
         vm.warp(maxSafeTimestamp);
@@ -681,7 +687,7 @@ contract FeeDisburserTest is Test {
     //                    Invariant Tests
     // ============================================================
 
-    function test_invariant_lastDisbursementTimeNeverDecreases() public {
+    function test_disburseFees_lastDisbursementTimeMonotonic_succeeds() public {
         uint256 previousTime = 0;
 
         for (uint256 i = 0; i < 10; i++) {
@@ -701,7 +707,7 @@ contract FeeDisburserTest is Test {
         }
     }
 
-    function test_invariant_l1WalletNeverChanges() public {
+    function test_disburseFees_l1WalletUnchanged_succeeds() public {
         address initialL1Wallet = feeDisburser.L1_WALLET();
 
         // Perform multiple operations
@@ -719,7 +725,7 @@ contract FeeDisburserTest is Test {
         assertEq(feeDisburser.L1_WALLET(), initialL1Wallet, "L1_WALLET changed!");
     }
 
-    function test_invariant_disbursementIntervalNeverChanges() public {
+    function test_disburseFees_intervalUnchanged_succeeds() public {
         uint256 initialInterval = feeDisburser.FEE_DISBURSEMENT_INTERVAL();
 
         // Perform multiple operations
@@ -741,7 +747,7 @@ contract FeeDisburserTest is Test {
     //                    Gas Usage Tests
     // ============================================================
 
-    function test_gas_disburseFees_noFees() public {
+    function test_disburseFees_noFeesGas_succeeds() public {
         vm.deal(Predeploys.SEQUENCER_FEE_WALLET, 0);
         vm.deal(Predeploys.BASE_FEE_VAULT, 0);
         vm.deal(Predeploys.L1_FEE_VAULT, 0);
@@ -753,7 +759,7 @@ contract FeeDisburserTest is Test {
         assertTrue(gasUsed < 100_000, "Gas usage too high for no-fee case");
     }
 
-    function test_gas_disburseFees_allVaults() public {
+    function test_disburseFees_allVaultsGas_succeeds() public {
         uint256 fee = DEFAULT_MIN_WITHDRAWAL;
 
         _mockVaultWithdrawal(Predeploys.SEQUENCER_FEE_WALLET, fee);

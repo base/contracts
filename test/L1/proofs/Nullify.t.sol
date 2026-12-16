@@ -13,7 +13,7 @@ contract NullifyTest is BaseTest {
     uint256 private constant LAST_INTERMEDIATE_ROOT_INDEX = SLOW_BLOCK_INTERVAL / SLOW_INTERMEDIATE_BLOCK_INTERVAL - 1;
     uint256 private constant NO_PROOF_CREDIT_CLAIM_DELAY = 14 days;
 
-    function testNullifyWithTEEProof() public {
+    function test_nullify_withTEEProof_succeeds() public {
         AggregateVerifier game = _createGame(
             TEE_PROVER, "tee1", "tee-proof-1", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry)
         );
@@ -25,7 +25,7 @@ contract NullifyTest is BaseTest {
         _claimCreditAfterDelay(game);
     }
 
-    function testNullifyWithZKProof() public {
+    function test_nullify_withZKProof_succeeds() public {
         AggregateVerifier game =
             _createGame(ZK_PROVER, "zk1", "zk-proof-1", AggregateVerifier.ProofType.ZK, address(anchorStateRegistry));
 
@@ -36,7 +36,7 @@ contract NullifyTest is BaseTest {
         _claimCreditAfterDelay(game);
     }
 
-    function testNullifyWithTEEProofWhenTEEAndZKProofsAreProvided() public {
+    function test_nullify_withTEEAndZKProofs_succeeds() public {
         AggregateVerifier game = _createGame(
             TEE_PROVER, "tee1", "tee-proof-1", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry)
         );
@@ -53,7 +53,7 @@ contract NullifyTest is BaseTest {
         assertEq(game.expectedResolution().raw(), block.timestamp + game.SLOW_FINALIZATION_DELAY());
     }
 
-    function testZKNullifyFailsIfNoZKProof() public {
+    function test_nullify_noZKProof_reverts() public {
         AggregateVerifier game =
             _createGame(TEE_PROVER, "tee1", "tee-proof", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry));
 
@@ -61,7 +61,7 @@ contract NullifyTest is BaseTest {
         _nullify(game, "zk-proof", AggregateVerifier.ProofType.ZK, "tee2");
     }
 
-    function testNullifyFailsIfGameAlreadyResolved() public {
+    function test_nullify_gameAlreadyResolved_reverts() public {
         AggregateVerifier game = _createGame(
             TEE_PROVER, "tee1", "tee-proof-1", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry)
         );
@@ -73,7 +73,7 @@ contract NullifyTest is BaseTest {
         _nullify(game, "tee-proof-2", AggregateVerifier.ProofType.TEE, "zk");
     }
 
-    function testNullifyCanOverrideChallenge() public {
+    function test_nullify_overridesChallenge_succeeds() public {
         AggregateVerifier game = _createGame(
             TEE_PROVER, "tee1", "tee-proof-1", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry)
         );
@@ -93,18 +93,18 @@ contract NullifyTest is BaseTest {
         _claimCreditAfterDelay(game);
     }
 
-    function testResolveEarlyReturnWhenSharedTeeVerifierNullifiedByAnotherGame() public {
+    function test_resolve_sharedTeeVerifierNullified_succeeds() public {
         _assertResolveEarlyReturnWhenSharedVerifierNullifiedByAnotherGame(TEE_PROVER, AggregateVerifier.ProofType.TEE);
     }
 
-    function testResolveEarlyReturnWhenSharedZkVerifierNullifiedByAnotherGame() public {
+    function test_resolve_sharedZkVerifierNullified_succeeds() public {
         _assertResolveEarlyReturnWhenSharedVerifierNullifiedByAnotherGame(ZK_PROVER, AggregateVerifier.ProofType.ZK);
     }
 
     /// @notice With TEE + ZK, the fast window is 1 day. Another game nullifies the shared ZK verifier; the first
     ///         `resolve` persists the ZK refutation and returns `IN_PROGRESS`. After `SLOW_FINALIZATION_DELAY`
     ///         from that moment, a second `resolve` finalizes with only the TEE proof.
-    function testTwoProofsResolveDelayedAfterExternalVerifierNullify() public {
+    function test_resolve_twoProofsDelayedAfterExternalNullify_succeeds() public {
         AggregateVerifier gameA = _createGame(
             TEE_PROVER, "dual-a", "tee-dual-a", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry)
         );

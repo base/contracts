@@ -117,6 +117,7 @@ func TestValidateTestStructure(t *testing.T) {
 
 func TestCheckTestStructure(t *testing.T) {
 	require.Empty(t, checkTestStructure(artifactWithTarget("test.sol", "Contract_TestInit")))
+	require.Empty(t, checkTestStructure(artifactWithTarget("test.sol", "Contract_Descriptor_TestInit")))
 	require.NotEmpty(t, checkTestStructure(artifactWithTarget("test.sol", "Invalid_Pattern")))
 }
 

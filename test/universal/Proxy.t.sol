@@ -204,9 +204,9 @@ contract Proxy_Implementation_Test is Proxy_TestInit {
     }
 }
 
-/// @title Proxy_Delegation_Test
+/// @title Proxy_Uncategorized_Test
 /// @notice Tests proxy delegation behavior.
-contract Proxy_Delegation_Test is Proxy_TestInit {
+contract Proxy_Uncategorized_Test is Proxy_TestInit {
     function test_delegatesToImpl_succeeds() external {
         _proxyStorage().set(1, 1);
 

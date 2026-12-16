@@ -144,7 +144,7 @@ contract MultisigScriptTest is Test, MultisigScript {
     }
 
     /// @notice Tests that sign() emits the correct data to sign
-    function test_sign() external {
+    function test_sign_succeeds() external {
         vm.recordLogs();
 
         vm.prank(wallet1.addr);
@@ -157,14 +157,14 @@ contract MultisigScriptTest is Test, MultisigScript {
     }
 
     /// @notice Tests that verify() accepts valid 2-of-2 signatures
-    function test_verify_valid_signatures() external {
+    function test_verify_validSignatures_succeeds() external {
         bytes32 digest = keccak256(_expectedTxDataForCurrentBuildCalls());
         bytes memory signatures = abi.encodePacked(_signDigest(wallet1, digest), _signDigest(wallet2, digest));
         verify(new address[](0), signatures);
     }
 
     /// @notice Tests that verify() reverts when given an invalid signature
-    function test_verify_reverts_with_invalid_signature() external {
+    function test_verify_invalidSignature_reverts() external {
         bytes32 digest = keccak256(_expectedTxDataForCurrentBuildCalls());
         bytes memory signatures = abi.encodePacked(_signDigest(wallet1, digest), bytes32(0), bytes32(0), uint8(27));
 
@@ -173,7 +173,7 @@ contract MultisigScriptTest is Test, MultisigScript {
     }
 
     /// @notice Tests that simulate() executes the transaction without broadcasting
-    function test_simulate_only() external {
+    function test_simulate_only_succeeds() external {
         bytes32 digest = keccak256(_expectedTxDataForCurrentBuildCalls());
         bytes memory signatures = abi.encodePacked(_signDigest(wallet1, digest), _signDigest(wallet2, digest));
 
@@ -183,7 +183,7 @@ contract MultisigScriptTest is Test, MultisigScript {
     /// @notice Tests that a Safe can execute with more signatures than the threshold requires
     ///
     /// @dev Safe is 2/3, but we provide all 3 signatures
-    function test_run_with_more_signatures_than_threshold() external {
+    function test_run_moreSignaturesThanThreshold_succeeds() external {
         bytes32 digest = keccak256(_expectedTxDataForCurrentBuildCalls());
         bytes memory signatures =
             abi.encodePacked(_signDigest(wallet1, digest), _signDigest(wallet2, digest), _signDigest(wallet3, digest));
@@ -193,7 +193,7 @@ contract MultisigScriptTest is Test, MultisigScript {
     /// @notice Tests that sign() emits EIP-712 JSON formatted data
     ///
     /// @dev Verifies the output contains expected EIP-712 structure fields
-    function test_sign_eip712() external {
+    function test_sign_eip712_succeeds() external {
         _useDataHashes = false;
 
         vm.recordLogs();
@@ -314,7 +314,7 @@ contract MultisigScriptNestedTest is MultisigScriptNestedBase {
     }
 
     /// @notice Tests that sign() emits the correct data to sign for safe1
-    function test_sign_safe1() external {
+    function test_sign_safe1_succeeds() external {
         vm.recordLogs();
         (address[] memory safes, bytes memory dataToSign) = _getSignerData(safe1);
 
@@ -323,7 +323,7 @@ contract MultisigScriptNestedTest is MultisigScriptNestedBase {
     }
 
     /// @notice Tests that sign() emits the correct data to sign for safe2
-    function test_sign_safe2() external {
+    function test_sign_safe2_succeeds() external {
         vm.recordLogs();
         (address[] memory safes, bytes memory dataToSign) = _getSignerData(safe2);
 
@@ -332,17 +332,17 @@ contract MultisigScriptNestedTest is MultisigScriptNestedBase {
     }
 
     /// @notice Tests that approve() succeeds with valid signature from safe1
-    function test_approve_safe1() external {
+    function test_approve_safe1_succeeds() external {
         _approveFrom(safe1, nestedWallet1);
     }
 
     /// @notice Tests that approve() succeeds with valid signature from safe2
-    function test_approve_safe2() external {
+    function test_approve_safe2_succeeds() external {
         _approveFrom(safe2, nestedWallet2);
     }
 
     /// @notice Tests that approve() fails when signature doesn't match the safe
-    function test_approve_notOwner() external {
+    function test_approve_notOwner_reverts() external {
         (, bytes memory dataToSign) = _getSignerData(safe1);
         bytes memory signature = _signData(nestedWallet1, dataToSign);
 
@@ -351,7 +351,7 @@ contract MultisigScriptNestedTest is MultisigScriptNestedBase {
     }
 
     /// @notice Tests the full flow: approve from both safes, then run
-    function test_run() external {
+    function test_run_succeeds() external {
         _approveFrom(safe1, nestedWallet1);
         _approveFrom(safe2, nestedWallet2);
 
@@ -359,7 +359,7 @@ contract MultisigScriptNestedTest is MultisigScriptNestedBase {
     }
 
     /// @notice Tests that run() fails when not all nested safes have approved
-    function test_run_notApproved() external {
+    function test_run_notApproved_reverts() external {
         _approveFrom(safe1, nestedWallet1);
 
         vm.expectRevert("not enough signatures");
@@ -400,7 +400,7 @@ contract MultisigScriptDoubleNestedTest is MultisigScriptNestedBase {
     }
 
     /// @notice Tests that sign() emits the correct data to sign for a double-nested safe
-    function test_sign_double_nested() external {
+    function test_sign_doubleNested_succeeds() external {
         vm.recordLogs();
         (address[] memory safes, bytes memory dataToSign) = _getSignerData(safe1);
 
@@ -409,7 +409,7 @@ contract MultisigScriptDoubleNestedTest is MultisigScriptNestedBase {
     }
 
     /// @notice Tests the intermediate approval flow through nested safes
-    function test_approve_double_nested() external {
+    function test_approve_doubleNested_succeeds() external {
         _approveFrom(safe1, nestedWallet1);
         _approveFrom(safe2, nestedWallet2);
 
@@ -417,7 +417,7 @@ contract MultisigScriptDoubleNestedTest is MultisigScriptNestedBase {
     }
 
     /// @notice Tests that intermediate approve fails when not all leaf safes have approved
-    function test_runInit_double_nested_notApproved() external {
+    function test_runInit_doubleNestedNotApproved_reverts() external {
         _approveFrom(safe1, nestedWallet1);
 
         vm.expectRevert("not enough signatures");
@@ -425,7 +425,7 @@ contract MultisigScriptDoubleNestedTest is MultisigScriptNestedBase {
     }
 
     /// @notice Tests the full flow: approve from all nested safes, then run
-    function test_run_double_nested() external {
+    function test_run_doubleNested_succeeds() external {
         _approveFrom(safe1, nestedWallet1);
         _approveFrom(safe2, nestedWallet2);
         approve(_toArray(safe3), "");

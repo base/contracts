@@ -8,7 +8,7 @@ import { BalanceTracker } from "src/L1/BalanceTracker.sol";
 import { Test } from "lib/forge-std/src/Test.sol";
 import { ReenterProcessFees } from "test/mocks/ReenterProcessFees.sol";
 
-contract BalanceTrackerTest is Test {
+contract BalanceTracker_Uncategorized_Test is Test {
     event ProcessedFunds(
         address indexed systemAddress, bool indexed success, uint256 balanceNeeded, uint256 balanceSent
     );
@@ -39,25 +39,25 @@ contract BalanceTrackerTest is Test {
         balanceTracker = BalanceTracker(payable(address(balanceTrackerProxy)));
     }
 
-    function test_constructor_fail_profitWallet_zeroAddress() external {
+    function test_constructor_profitWalletZeroAddress_reverts() external {
         vm.expectRevert("BalanceTracker: PROFIT_WALLET cannot be address(0)");
         new BalanceTracker(payable(address(0)));
     }
 
-    function test_constructor_success() external {
+    function test_constructor_succeeds() external {
         BalanceTracker tracker = new BalanceTracker(PROFIT_WALLET);
 
         assertEq(tracker.MAX_SYSTEM_ADDRESS_COUNT(), MAX_SYSTEM_ADDRESS_COUNT);
         assertEq(tracker.PROFIT_WALLET(), PROFIT_WALLET);
     }
 
-    function test_initializer_fail_systemAddresses_zeroLength() external {
+    function test_initializer_systemAddressesZeroLength_reverts() external {
         delete systemAddresses;
         vm.expectRevert("BalanceTracker: systemAddresses cannot have a length of zero");
         balanceTracker.initialize(systemAddresses, targetBalances);
     }
 
-    function test_initializer_fail_systemAddresses_greaterThanMaxLength() external {
+    function test_initializer_systemAddressesGreaterThanMaxLength_reverts() external {
         address payable[] memory oversizedSystemAddresses = new address payable[](MAX_SYSTEM_ADDRESS_COUNT + 1);
         uint256[] memory oversizedTargetBalances = new uint256[](MAX_SYSTEM_ADDRESS_COUNT + 1);
 
@@ -65,28 +65,28 @@ contract BalanceTrackerTest is Test {
         balanceTracker.initialize(oversizedSystemAddresses, oversizedTargetBalances);
     }
 
-    function test_initializer_fail_systemAddresses_lengthNotEqualToTargetBalancesLength() external {
+    function test_initializer_mismatchedLengths_reverts() external {
         systemAddresses.push(payable(address(0)));
 
         vm.expectRevert("BalanceTracker: systemAddresses and targetBalances length must be equal");
         balanceTracker.initialize(systemAddresses, targetBalances);
     }
 
-    function test_initializer_fail_systemAddresses_containsZeroAddress() external {
+    function test_initializer_systemAddressesContainsZeroAddress_reverts() external {
         systemAddresses[1] = payable(address(0));
 
         vm.expectRevert("BalanceTracker: systemAddresses cannot contain address(0)");
         balanceTracker.initialize(systemAddresses, targetBalances);
     }
 
-    function test_initializer_fail_targetBalances_containsZero() external {
+    function test_initializer_targetBalancesContainsZero_reverts() external {
         targetBalances[1] = 0;
 
         vm.expectRevert("BalanceTracker: targetBalances cannot contain 0 target");
         balanceTracker.initialize(systemAddresses, targetBalances);
     }
 
-    function test_initializer_success() external {
+    function test_initializer_succeeds() external {
         balanceTracker.initialize(systemAddresses, targetBalances);
 
         assertEq(balanceTracker.systemAddresses(0), systemAddresses[0]);
@@ -95,7 +95,7 @@ contract BalanceTrackerTest is Test {
         assertEq(balanceTracker.targetBalances(1), targetBalances[1]);
     }
 
-    function test_processFees_success_cannotBeReentered() external {
+    function test_processFees_cannotBeReentered_succeeds() external {
         vm.deal(address(balanceTracker), INITIAL_BALANCE_TRACKER_BALANCE);
         uint256 expectedProfitWalletBalance = INITIAL_BALANCE_TRACKER_BALANCE - L2_OUTPUT_PROPOSER_TARGET_BALANCE;
         address payable reentrancySystemAddress = payable(address(new ReenterProcessFees()));
@@ -113,13 +113,13 @@ contract BalanceTrackerTest is Test {
         _assertBalances(0, expectedProfitWalletBalance, 0, L2_OUTPUT_PROPOSER_TARGET_BALANCE);
     }
 
-    function test_processFees_fail_whenNotInitialized() external {
+    function test_processFees_notInitialized_reverts() external {
         vm.expectRevert("BalanceTracker: systemAddresses cannot have a length of zero");
 
         balanceTracker.processFees();
     }
 
-    function test_processFees_success_continuesWhenSystemAddressReverts() external {
+    function test_processFees_continuesWhenSystemAddressReverts_succeeds() external {
         vm.deal(address(balanceTracker), INITIAL_BALANCE_TRACKER_BALANCE);
         uint256 expectedProfitWalletBalance = INITIAL_BALANCE_TRACKER_BALANCE - L2_OUTPUT_PROPOSER_TARGET_BALANCE;
         balanceTracker.initialize(systemAddresses, targetBalances);
@@ -135,7 +135,7 @@ contract BalanceTrackerTest is Test {
         _assertBalances(0, expectedProfitWalletBalance, 0, L2_OUTPUT_PROPOSER_TARGET_BALANCE);
     }
 
-    function test_processFees_success_fundsSystemAddresses() external {
+    function test_processFees_fundsSystemAddresses_succeeds() external {
         vm.deal(address(balanceTracker), INITIAL_BALANCE_TRACKER_BALANCE);
         uint256 expectedProfitWalletBalance =
             INITIAL_BALANCE_TRACKER_BALANCE - BATCH_SENDER_TARGET_BALANCE - L2_OUTPUT_PROPOSER_TARGET_BALANCE;
@@ -151,7 +151,7 @@ contract BalanceTrackerTest is Test {
         _assertBalances(0, expectedProfitWalletBalance, BATCH_SENDER_TARGET_BALANCE, L2_OUTPUT_PROPOSER_TARGET_BALANCE);
     }
 
-    function test_processFees_success_noFunds() external {
+    function test_processFees_noFunds_succeeds() external {
         balanceTracker.initialize(systemAddresses, targetBalances);
         _expectProcessedFunds(BATCH_SENDER, true, BATCH_SENDER_TARGET_BALANCE, 0);
         _expectProcessedFunds(L2_OUTPUT_PROPOSER, true, L2_OUTPUT_PROPOSER_TARGET_BALANCE, 0);
@@ -162,7 +162,7 @@ contract BalanceTrackerTest is Test {
         _assertBalances(0, 0, 0, 0);
     }
 
-    function test_processFees_success_partialFunds() external {
+    function test_processFees_partialFunds_succeeds() external {
         uint256 partialBalanceTrackerBalance = INITIAL_BALANCE_TRACKER_BALANCE / 3;
         vm.deal(address(balanceTracker), partialBalanceTrackerBalance);
         balanceTracker.initialize(systemAddresses, targetBalances);
@@ -175,7 +175,7 @@ contract BalanceTrackerTest is Test {
         _assertBalances(0, 0, partialBalanceTrackerBalance, 0);
     }
 
-    function test_processFees_success_skipsAddressesAtTargetBalance() external {
+    function test_processFees_skipsAddressesAtTargetBalance_succeeds() external {
         vm.deal(address(balanceTracker), INITIAL_BALANCE_TRACKER_BALANCE);
         vm.deal(BATCH_SENDER, BATCH_SENDER_TARGET_BALANCE);
         vm.deal(L2_OUTPUT_PROPOSER, L2_OUTPUT_PROPOSER_TARGET_BALANCE);
@@ -191,7 +191,7 @@ contract BalanceTrackerTest is Test {
         );
     }
 
-    function test_processFees_success_maximumSystemAddresses() external {
+    function test_processFees_maximumSystemAddresses_succeeds() external {
         vm.deal(address(balanceTracker), INITIAL_BALANCE_TRACKER_BALANCE);
         address payable[] memory maxSystemAddresses = new address payable[](MAX_SYSTEM_ADDRESS_COUNT);
         uint256[] memory maxTargetBalances = new uint256[](MAX_SYSTEM_ADDRESS_COUNT);
@@ -210,7 +210,7 @@ contract BalanceTrackerTest is Test {
         assertEq(PROFIT_WALLET.balance, 0);
     }
 
-    function test_receive_success() external {
+    function test_receive_succeeds() external {
         uint256 value = 100;
         vm.deal(L1_STANDARD_BRIDGE, value);
 

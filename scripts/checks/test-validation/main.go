@@ -134,6 +134,8 @@ func checkTestStructure(artifact *solc.ForgeArtifact) []error {
 		switch {
 		case len(parts) == 2 && parts[1] == "TestInit":
 			// <ContractName>_TestInit
+		case len(parts) == 3 && parts[2] == "TestInit":
+			// <ContractName>_<Descriptor>_TestInit (e.g. L1ERC721Bridge_Bridge_TestInit)
 		case len(parts) == 2 && parts[1] == "Harness":
 			// <ContractName>_Harness
 		case len(parts) == 3 && parts[2] == "Harness":

@@ -163,13 +163,13 @@ contract TEEProverRegistryTest is Test {
         impl.initialize(owner, manager, new address[](0), TEST_GAME_TYPE);
     }
 
-    function testInitialization() public view {
+    function test_initialize_succeeds() public view {
         assertEq(teeProverRegistry.owner(), owner);
         assertEq(teeProverRegistry.manager(), manager);
         assertEq(teeProverRegistry.version(), "0.6.2");
     }
 
-    function testInitializationWithProposers() public {
+    function test_initialize_withProposers_succeeds() public {
         address proposer1 = makeAddr("proposer1");
         address proposer2 = makeAddr("proposer2");
         address proposer3 = makeAddr("proposer3");
@@ -184,7 +184,7 @@ contract TEEProverRegistryTest is Test {
         assertTrue(registry2.isValidProposer(proposer3));
     }
 
-    function testInitializationWithEmptyProposers() public view {
+    function test_initialize_emptyProposers_succeeds() public view {
         assertFalse(teeProverRegistry.isValidProposer(address(0)));
     }
 
@@ -248,7 +248,7 @@ contract TEEProverRegistryTest is Test {
         assertEq(GameType.unwrap(teeProverRegistry.gameType()), GameType.unwrap(TEST_GAME_TYPE));
     }
 
-    function testDeregisterSignerAsOwner() public {
+    function test_deregisterSigner_asOwner_succeeds() public {
         address signer = makeAddr("signer");
 
         _addDevSigner(signer);
@@ -262,7 +262,7 @@ contract TEEProverRegistryTest is Test {
         assertFalse(teeProverRegistry.isValidSigner(signer));
     }
 
-    function testDeregisterSignerAsManager() public {
+    function test_deregisterSigner_asManager_succeeds() public {
         address signer = makeAddr("signer");
 
         _addDevSigner(signer);
@@ -273,14 +273,14 @@ contract TEEProverRegistryTest is Test {
         assertFalse(teeProverRegistry.isValidSigner(signer));
     }
 
-    function testDeregisterSignerFailsIfUnauthorized() public {
+    function test_deregisterSigner_unauthorized_reverts() public {
         address signer = makeAddr("signer");
 
         _expectNotOwnerOrManagerRevert(unauthorized);
         teeProverRegistry.deregisterSigner(signer);
     }
 
-    function testSetProposer() public {
+    function test_setProposer_succeeds() public {
         address newProposer = makeAddr("proposer");
 
         vm.expectEmit(true, false, false, false, address(teeProverRegistry));
@@ -292,7 +292,7 @@ contract TEEProverRegistryTest is Test {
         assertTrue(teeProverRegistry.isValidProposer(newProposer));
     }
 
-    function testSetProposerFailsIfNotOwner() public {
+    function test_setProposer_notOwner_reverts() public {
         address newProposer = makeAddr("proposer");
 
         _expectNotOwnerRevert(manager);
@@ -302,12 +302,12 @@ contract TEEProverRegistryTest is Test {
         teeProverRegistry.setProposer(newProposer, true);
     }
 
-    function testIsValidSignerReturnsFalseForUnregistered() public {
+    function test_isValidSigner_unregistered_succeeds() public {
         address unregistered = makeAddr("unregistered");
         assertFalse(teeProverRegistry.isValidSigner(unregistered));
     }
 
-    function testIsValidSignerReturnsTrueForRegistered() public {
+    function test_isValidSigner_registered_succeeds() public {
         address signer = makeAddr("signer");
 
         _addDevSigner(signer);
@@ -315,11 +315,11 @@ contract TEEProverRegistryTest is Test {
         assertTrue(teeProverRegistry.isValidSigner(signer));
     }
 
-    function testMaxAgeConstant() public view {
+    function test_maxAge_constant_succeeds() public view {
         assertEq(teeProverRegistry.MAX_AGE(), 60 minutes);
     }
 
-    function testTransferOwnership() public {
+    function test_transferOwnership_succeeds() public {
         address newOwner = makeAddr("newOwner");
 
         vm.prank(owner);
@@ -328,7 +328,7 @@ contract TEEProverRegistryTest is Test {
         assertEq(teeProverRegistry.owner(), newOwner);
     }
 
-    function testTransferOwnershipFailsIfNotOwner() public {
+    function test_transferOwnership_notOwner_reverts() public {
         address newOwner = makeAddr("newOwner");
 
         _expectNotOwnerRevert(manager);
@@ -338,13 +338,13 @@ contract TEEProverRegistryTest is Test {
         teeProverRegistry.transferOwnership(newOwner);
     }
 
-    function testTransferOwnershipFailsForZeroAddress() public {
+    function test_transferOwnership_zeroAddress_reverts() public {
         vm.prank(owner);
         vm.expectRevert("OwnableManaged: new owner is the zero address");
         teeProverRegistry.transferOwnership(address(0));
     }
 
-    function testTransferManagementAsOwner() public {
+    function test_transferManagement_asOwner_succeeds() public {
         address newManager = makeAddr("newManager");
 
         vm.prank(owner);
@@ -353,7 +353,7 @@ contract TEEProverRegistryTest is Test {
         assertEq(teeProverRegistry.manager(), newManager);
     }
 
-    function testTransferManagementAsManager() public {
+    function test_transferManagement_asManager_succeeds() public {
         address newManager = makeAddr("newManager");
 
         vm.prank(manager);
@@ -362,41 +362,41 @@ contract TEEProverRegistryTest is Test {
         assertEq(teeProverRegistry.manager(), newManager);
     }
 
-    function testTransferManagementFailsIfUnauthorized() public {
+    function test_transferManagement_unauthorized_reverts() public {
         address newManager = makeAddr("newManager");
 
         _expectNotOwnerOrManagerRevert(unauthorized);
         teeProverRegistry.transferManagement(newManager);
     }
 
-    function testTransferManagementFailsForZeroAddress() public {
+    function test_transferManagement_zeroAddress_reverts() public {
         vm.prank(owner);
         vm.expectRevert("OwnableManaged: new manager is the zero address");
         teeProverRegistry.transferManagement(address(0));
     }
 
-    function testRenounceOwnership() public {
+    function test_renounceOwnership_succeeds() public {
         vm.prank(owner);
         teeProverRegistry.renounceOwnership();
 
         assertEq(teeProverRegistry.owner(), address(0));
     }
 
-    function testRenounceManagementAsOwner() public {
+    function test_renounceManagement_asOwner_succeeds() public {
         vm.prank(owner);
         teeProverRegistry.renounceManagement();
 
         assertEq(teeProverRegistry.manager(), address(0));
     }
 
-    function testRenounceManagementAsManager() public {
+    function test_renounceManagement_asManager_succeeds() public {
         vm.prank(manager);
         teeProverRegistry.renounceManagement();
 
         assertEq(teeProverRegistry.manager(), address(0));
     }
 
-    function testAddDevSigner() public {
+    function test_addDevSigner_succeeds() public {
         address signer = makeAddr("dev-signer");
 
         vm.expectEmit(true, false, false, false, address(teeProverRegistry));
@@ -408,7 +408,7 @@ contract TEEProverRegistryTest is Test {
         assertTrue(teeProverRegistry.isValidSigner(signer));
     }
 
-    function testAddDevSignerFailsIfNotOwner() public {
+    function test_addDevSigner_notOwner_reverts() public {
         address signer = makeAddr("dev-signer");
 
         _expectNotOwnerRevert(manager);
@@ -418,7 +418,7 @@ contract TEEProverRegistryTest is Test {
         teeProverRegistry.addDevSigner(signer, TEST_IMAGE_HASH);
     }
 
-    function testAddDevSignerIdempotent() public {
+    function test_addDevSigner_idempotent_succeeds() public {
         address signer = makeAddr("dev-signer");
 
         _addDevSigner(signer);
@@ -427,7 +427,7 @@ contract TEEProverRegistryTest is Test {
         assertTrue(teeProverRegistry.isValidSigner(signer));
     }
 
-    function testAddMultipleDevSigners() public {
+    function test_addDevSigner_multipleSigners_succeeds() public {
         address signer1 = makeAddr("dev-signer-1");
         address signer2 = makeAddr("dev-signer-2");
         address signer3 = makeAddr("dev-signer-3");
@@ -439,11 +439,11 @@ contract TEEProverRegistryTest is Test {
         assertTrue(teeProverRegistry.isValidSigner(signer3));
     }
 
-    function testGetRegisteredSignersEmpty() public view {
+    function test_getRegisteredSigners_empty_succeeds() public view {
         assertEq(teeProverRegistry.getRegisteredSigners().length, 0);
     }
 
-    function testGetRegisteredSignersAfterRegister() public {
+    function test_getRegisteredSigners_afterRegister_succeeds() public {
         address signer = makeAddr("signer");
 
         _addDevSigner(signer);
@@ -453,7 +453,7 @@ contract TEEProverRegistryTest is Test {
         assertEq(signers[0], signer);
     }
 
-    function testGetRegisteredSignersAfterDeregister() public {
+    function test_getRegisteredSigners_afterDeregister_succeeds() public {
         address signer = makeAddr("signer");
 
         _addDevSigner(signer);
@@ -464,7 +464,7 @@ contract TEEProverRegistryTest is Test {
         assertEq(teeProverRegistry.getRegisteredSigners().length, 0);
     }
 
-    function testGetRegisteredSignersMultiple() public {
+    function test_getRegisteredSigners_multiple_succeeds() public {
         address signer1 = makeAddr("signer-1");
         address signer2 = makeAddr("signer-2");
         address signer3 = makeAddr("signer-3");
@@ -479,7 +479,7 @@ contract TEEProverRegistryTest is Test {
         _assertContains(signers, signer3);
     }
 
-    function testGetRegisteredSignersConsistencyAfterMixedOperations() public {
+    function test_getRegisteredSigners_mixedOperations_succeeds() public {
         address signer1 = makeAddr("signer-1");
         address signer2 = makeAddr("signer-2");
         address signer3 = makeAddr("signer-3");
@@ -496,7 +496,7 @@ contract TEEProverRegistryTest is Test {
         assertFalse(teeProverRegistry.isValidSigner(signer2));
     }
 
-    function testGetRegisteredSignersDeregisterIdempotent() public {
+    function test_getRegisteredSigners_deregisterIdempotent_succeeds() public {
         address signer = makeAddr("signer");
 
         _addDevSigner(signer);

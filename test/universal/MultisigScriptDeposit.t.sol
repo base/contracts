@@ -104,7 +104,7 @@ contract MultisigScriptDepositTest is Test, MultisigScriptDeposit {
     //////////////////////////////////////////////////////////////////////////////////////
 
     /// @notice Test that a single L2 call is correctly wrapped in depositTransaction
-    function test_buildCalls_singleL2Call_noValue() external {
+    function test_buildCalls_singleL2CallNoValue_succeeds() external {
         buildL2CallsInternal = _buildSingleL2CallNoValue;
 
         Call[] memory calls = _buildCalls();
@@ -114,7 +114,7 @@ contract MultisigScriptDepositTest is Test, MultisigScriptDeposit {
     }
 
     /// @notice Test that multiple L2 calls are batched correctly
-    function test_buildCalls_multipleL2Calls_noValue() external {
+    function test_buildCalls_multipleL2CallsNoValue_succeeds() external {
         buildL2CallsInternal = _buildMultipleL2CallsNoValue;
 
         Call[] memory calls = _buildCalls();
@@ -132,7 +132,7 @@ contract MultisigScriptDepositTest is Test, MultisigScriptDeposit {
     }
 
     /// @notice Test that ETH values are correctly summed and bridged
-    function test_buildCalls_withValue() external {
+    function test_buildCalls_withValue_succeeds() external {
         buildL2CallsInternal = _buildL2CallsWithValue;
 
         Call[] memory calls = _buildCalls();
@@ -141,7 +141,7 @@ contract MultisigScriptDepositTest is Test, MultisigScriptDeposit {
     }
 
     /// @notice Test that single L2 call still goes through multicall (consistent behavior)
-    function test_buildCalls_singleCallStillUsesMulticall() external {
+    function test_buildCalls_singleCallUsesMulticall_succeeds() external {
         buildL2CallsInternal = _buildSingleL2CallNoValue;
 
         Call[] memory calls = _buildCalls();
@@ -151,7 +151,7 @@ contract MultisigScriptDepositTest is Test, MultisigScriptDeposit {
     }
 
     /// @notice Test the full sign flow with deposit transaction
-    function test_sign_depositTransaction() external {
+    function test_sign_depositTransaction_succeeds() external {
         buildL2CallsInternal = _buildSingleL2CallNoValue;
 
         vm.recordLogs();
@@ -161,14 +161,14 @@ contract MultisigScriptDepositTest is Test, MultisigScriptDeposit {
     }
 
     /// @notice Test sign flow with ETH value
-    function test_sign_depositTransaction_withValue() external {
+    function test_sign_depositTransactionWithValue_succeeds() external {
         buildL2CallsInternal = _buildL2CallsWithValue;
 
         _signFrom(wallet1.addr);
     }
 
     /// @notice Test default _optimismPortal() returns correct address for mainnet
-    function test_optimismPortal_mainnet() external {
+    function test_optimismPortal_mainnet_succeeds() external {
         // Create a separate test contract that uses default _optimismPortal()
         vm.chainId(1);
         DefaultPortalTest defaultTest = new DefaultPortalTest();
@@ -178,7 +178,7 @@ contract MultisigScriptDepositTest is Test, MultisigScriptDeposit {
     }
 
     /// @notice Test default _optimismPortal() returns correct address for sepolia
-    function test_optimismPortal_sepolia() external {
+    function test_optimismPortal_sepolia_succeeds() external {
         vm.chainId(11155111);
         DefaultPortalTest defaultTest = new DefaultPortalTest();
         assertEq(

@@ -238,7 +238,7 @@ contract SystemDeploy_Test is Test, SystemDeployAssertions {
         assertEq(output.opChain.protocolVersionsProxy.getSchedule()[0], activation);
     }
 
-    function test_deploy_multiproofDisabled_allowsUnsetL2BlockTime_succeeds() public {
+    function test_deploy_multiproofDisabledUnsetL2BlockTime_succeeds() public {
         SystemDeploy.DeployInput memory input = _defaultDeployInput();
         input.implementationsInput.multiproofConfigHash = bytes32(0);
         input.implementationsInput.scheduleConfig = AggregateVerifier.ScheduleConfig({
@@ -253,7 +253,7 @@ contract SystemDeploy_Test is Test, SystemDeployAssertions {
         assertEq(output.impls.aggregateVerifierImpl, address(0), "aggregate verifier impl");
     }
 
-    function test_deploy_multiproofEnabled_withoutL2GenesisTimestamp_reverts() public {
+    function test_deploy_multiproofWithoutL2GenesisTimestamp_reverts() public {
         SystemDeploy.DeployInput memory input = _defaultDeployInput();
         input.implementationsInput.scheduleConfig.genesisTimestamp = 0;
 
@@ -277,7 +277,7 @@ contract SystemDeploy_Test is Test, SystemDeployAssertions {
         systemDeploy.deploy(input);
     }
 
-    function test_deploy_reusingImplementations_doesNotSaveZeroImplementationOnlyArtifacts() public {
+    function test_deploy_reusingImplementationsNoZeroArtifacts_succeeds() public {
         SystemDeploy.DeployInput memory input = _defaultDeployInput();
         SystemDeploy.DeployOutput memory output = systemDeploy.deploy(input);
 

@@ -217,9 +217,9 @@ contract L1ChugSplashProxy_GetImplementation_Test is L1ChugSplashProxy_WithImple
     }
 }
 
-/// @title L1ChugSplashProxy_NoImplementation_Test
+/// @title L1ChugSplashProxy_Uncategorized_NoImplementation_Test
 /// @notice Tests calls against a proxy before its implementation has been set.
-contract L1ChugSplashProxy_NoImplementation_Test is L1ChugSplashProxy_TestInit {
+contract L1ChugSplashProxy_Uncategorized_NoImplementation_Test is L1ChugSplashProxy_TestInit {
     /// @notice Tests that when the caller is not the owner and the implementation is not set, all
     ///         calls reverts.
     function test_calls_whenNotOwnerNoImplementation_reverts() public {
@@ -228,9 +228,9 @@ contract L1ChugSplashProxy_NoImplementation_Test is L1ChugSplashProxy_TestInit {
     }
 }
 
-/// @title L1ChugSplashProxy_Upgrading_Test
+/// @title L1ChugSplashProxy_Uncategorized_Upgrading_Test
 /// @notice Tests calls against a proxy while its owner reports an active upgrade.
-contract L1ChugSplashProxy_Upgrading_Test is L1ChugSplashProxy_WithImplementation_TestInit {
+contract L1ChugSplashProxy_Uncategorized_Upgrading_Test is L1ChugSplashProxy_WithImplementation_TestInit {
     /// @notice Tests that when the caller is not the owner but the owner has marked `isUpgrading`
     ///         as true, the call reverts.
     function test_calls_whenUpgrading_reverts() public {

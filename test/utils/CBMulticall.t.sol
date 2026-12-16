@@ -69,7 +69,7 @@ contract CBMulticallTest is Test {
         });
     }
 
-    function test_aggregate_returnsBlockNumberAndData() external {
+    function test_aggregate_returnsBlockNumberAndData_succeeds() external {
         Call[] memory calls = new Call[](2);
         calls[0] = _bumpCall(41);
         calls[1] = _bumpCall(1);
@@ -80,7 +80,7 @@ contract CBMulticallTest is Test {
         assertEq(abi.decode(rdata[1], (uint256)), 2);
     }
 
-    function test_aggregate_revertsOnFailedCall() external {
+    function test_aggregate_failedCall_reverts() external {
         Call[] memory calls = new Call[](2);
         calls[0] = _bumpCall(0);
         calls[1] = _revertingCall();
@@ -88,7 +88,7 @@ contract CBMulticallTest is Test {
         mc.aggregate(calls);
     }
 
-    function test_tryAggregate_noRequire_returnsResults() external {
+    function test_tryAggregate_noRequire_succeeds() external {
         Call[] memory calls = new Call[](2);
         calls[0] = _bumpCall(1);
         calls[1] = _revertingCall();
@@ -100,7 +100,7 @@ contract CBMulticallTest is Test {
         assertFalse(results[1].success);
     }
 
-    function test_tryAggregate_requireSuccess_revertsOnFailure() external {
+    function test_tryAggregate_requireSuccessFailure_reverts() external {
         Call[] memory calls = new Call[](2);
         calls[0] = _bumpCall(0);
         calls[1] = _revertingCall();
@@ -108,7 +108,7 @@ contract CBMulticallTest is Test {
         mc.tryAggregate(true, calls);
     }
 
-    function test_tryBlockAndAggregate_noRequire_returnsBlockInfoAndResults() external {
+    function test_tryBlockAndAggregate_noRequire_succeeds() external {
         Call[] memory calls = new Call[](2);
         calls[0] = _bumpCall(0);
         calls[1] = _revertingCall();
@@ -121,7 +121,7 @@ contract CBMulticallTest is Test {
         assertFalse(res[1].success);
     }
 
-    function test_blockAndAggregate_allSuccess_returnsResults() external {
+    function test_blockAndAggregate_allSuccess_succeeds() external {
         Call[] memory calls = new Call[](2);
         calls[0] = _bumpCall(1);
         calls[1] = _bumpCall(2);
@@ -132,7 +132,7 @@ contract CBMulticallTest is Test {
         assertEq(abi.decode(res[1].returnData, (uint256)), 3);
     }
 
-    function test_blockAndAggregate_revertsOnFailure() external {
+    function test_blockAndAggregate_failure_reverts() external {
         Call[] memory calls = new Call[](2);
         calls[0] = _bumpCall(0);
         calls[1] = _revertingCall();
@@ -140,7 +140,7 @@ contract CBMulticallTest is Test {
         mc.blockAndAggregate(calls);
     }
 
-    function test_tryBlockAndAggregate_requireSuccess_revertsOnFailure() external {
+    function test_tryBlockAndAggregate_requireSuccessFailure_reverts() external {
         Call[] memory calls = new Call[](2);
         calls[0] = _bumpCall(0);
         calls[1] = _revertingCall();
@@ -148,7 +148,7 @@ contract CBMulticallTest is Test {
         mc.tryBlockAndAggregate(true, calls);
     }
 
-    function test_aggregate3_success() external {
+    function test_aggregate3_succeeds() external {
         Call3[] memory calls = new Call3[](1);
         calls[0] = _bumpCall3(false, 4);
         Result[] memory results = mc.aggregate3(calls);
@@ -156,21 +156,21 @@ contract CBMulticallTest is Test {
         assertEq(abi.decode(results[0].returnData, (uint256)), 5);
     }
 
-    function test_aggregate3_allowedFailure_returnsFalse() external {
+    function test_aggregate3_allowedFailure_succeeds() external {
         Call3[] memory calls = new Call3[](1);
         calls[0] = _revertingCall3(true);
         Result[] memory results = mc.aggregate3(calls);
         assertFalse(results[0].success);
     }
 
-    function test_aggregate3_revertsOnNonAllowedFailure() external {
+    function test_aggregate3_nonAllowedFailure_reverts() external {
         Call3[] memory calls = new Call3[](1);
         calls[0] = _revertingCall3(false);
         vm.expectRevert(bytes(MULTICALL_CALL_FAILED));
         mc.aggregate3(calls);
     }
 
-    function test_aggregateDelegateCalls_success() external {
+    function test_aggregateDelegateCalls_succeeds() external {
         CBMulticallDelegateCaller caller = new CBMulticallDelegateCaller(mc);
         Call3[] memory calls = new Call3[](1);
         calls[0] = _bumpCall3(false, 4);
@@ -179,7 +179,7 @@ contract CBMulticallTest is Test {
         assertEq(abi.decode(results[0].returnData, (uint256)), 5);
     }
 
-    function test_aggregateDelegateCalls_allowedFailure_returnsFalse() external {
+    function test_aggregateDelegateCalls_allowedFailure_succeeds() external {
         CBMulticallDelegateCaller caller = new CBMulticallDelegateCaller(mc);
         Call3[] memory calls = new Call3[](1);
         calls[0] = _revertingCall3(true);
@@ -187,7 +187,7 @@ contract CBMulticallTest is Test {
         assertFalse(results[0].success);
     }
 
-    function test_aggregateDelegateCalls_revertsOnNonAllowedFailure() external {
+    function test_aggregateDelegateCalls_nonAllowedFailure_reverts() external {
         CBMulticallDelegateCaller caller = new CBMulticallDelegateCaller(mc);
         Call3[] memory calls = new Call3[](1);
         calls[0] = _revertingCall3(false);
@@ -195,7 +195,7 @@ contract CBMulticallTest is Test {
         caller.aggregateDelegateCalls(calls);
     }
 
-    function test_aggregateDelegateCalls_directCall_revertsWithMustDelegateCall() external {
+    function test_aggregateDelegateCalls_directCall_reverts() external {
         Call3[] memory calls = new Call3[](1);
         calls[0] = _bumpCall3(false, 1);
 
@@ -203,7 +203,7 @@ contract CBMulticallTest is Test {
         mc.aggregateDelegateCalls(calls);
     }
 
-    function test_aggregate3Value_success_usesContractBalance() external {
+    function test_aggregate3Value_usesContractBalance_succeeds() external {
         vm.deal(address(mc), 1 ether);
         Call3Value[] memory calls = new Call3Value[](1);
         calls[0] = Call3Value({
@@ -219,7 +219,7 @@ contract CBMulticallTest is Test {
         assertEq(address(target).balance, 0.5 ether);
     }
 
-    function test_aggregate3Value_revertsOnNonAllowedFailure() external {
+    function test_aggregate3Value_nonAllowedFailure_reverts() external {
         Call3Value[] memory calls = new Call3Value[](1);
         calls[0] = Call3Value({
             target: address(target),
@@ -231,39 +231,39 @@ contract CBMulticallTest is Test {
         mc.aggregate3Value(calls);
     }
 
-    function test_getBlockNumber() external view {
+    function test_getBlockNumber_succeeds() external view {
         assertEq(mc.getBlockNumber(), block.number);
     }
 
-    function test_getBlockHash() external view {
+    function test_getBlockHash_succeeds() external view {
         assertEq(mc.getBlockHash(block.number), blockhash(block.number));
     }
 
-    function test_getCurrentBlockCoinbase() external view {
+    function test_getCurrentBlockCoinbase_succeeds() external view {
         assertEq(mc.getCurrentBlockCoinbase(), block.coinbase);
     }
 
-    function test_getCurrentBlockGasLimit() external view {
+    function test_getCurrentBlockGasLimit_succeeds() external view {
         assertEq(mc.getCurrentBlockGasLimit(), block.gaslimit);
     }
 
-    function test_getCurrentBlockTimestamp() external view {
+    function test_getCurrentBlockTimestamp_succeeds() external view {
         assertEq(mc.getCurrentBlockTimestamp(), block.timestamp);
     }
 
-    function test_getEthBalance() external view {
+    function test_getEthBalance_succeeds() external view {
         assertEq(mc.getEthBalance(address(target)), address(target).balance);
     }
 
-    function test_getLastBlockHash() external view {
+    function test_getLastBlockHash_succeeds() external view {
         assertEq(mc.getLastBlockHash(), blockhash(block.number - 1));
     }
 
-    function test_getBasefee() external view {
+    function test_getBasefee_succeeds() external view {
         assertEq(mc.getBasefee(), block.basefee);
     }
 
-    function test_getChainId() external view {
+    function test_getChainId_succeeds() external view {
         assertEq(mc.getChainId(), block.chainid);
     }
 }

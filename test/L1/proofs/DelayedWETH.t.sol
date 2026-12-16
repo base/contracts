@@ -13,9 +13,9 @@ import { IProxyAdmin } from "interfaces/universal/IProxyAdmin.sol";
 import { IProxyAdminOwnedBase } from "interfaces/L1/IProxyAdminOwnedBase.sol";
 import { ISystemConfig } from "interfaces/L1/ISystemConfig.sol";
 
-/// @title DelayedWETH_TestBase
+/// @title DelayedWETH_TestInit
 /// @notice Reusable test utilities for `DelayedWETH` tests.
-abstract contract DelayedWETH_TestBase is CommonTest {
+abstract contract DelayedWETH_TestInit is CommonTest {
     address internal constant DUMMY_SYSTEM_CONFIG = address(1234);
     uint256 internal constant DEFAULT_AMOUNT = 1 ether;
 
@@ -31,7 +31,7 @@ abstract contract DelayedWETH_TestBase is CommonTest {
 
 /// @title DelayedWETH_Initialize_Test
 /// @notice Tests the `initialize` function of the `DelayedWETH` contract.
-contract DelayedWETH_Initialize_Test is DelayedWETH_TestBase {
+contract DelayedWETH_Initialize_Test is DelayedWETH_TestInit {
     bytes32 internal initializedSlot;
 
     function setUp() public override {
@@ -73,7 +73,7 @@ contract DelayedWETH_Initialize_Test is DelayedWETH_TestBase {
 
 /// @title DelayedWETH_Unlock_Test
 /// @notice Tests the `unlock` function of the `DelayedWETH` contract.
-contract DelayedWETH_Unlock_Test is DelayedWETH_TestBase {
+contract DelayedWETH_Unlock_Test is DelayedWETH_TestInit {
     /// @notice Tests that unlocking once is successful.
     function test_unlock_once_succeeds() public {
         delayedWeth.unlock(alice, DEFAULT_AMOUNT);
@@ -101,7 +101,7 @@ contract DelayedWETH_Unlock_Test is DelayedWETH_TestBase {
 
 /// @title DelayedWETH_Withdraw_Test
 /// @notice Tests the `withdraw` function of the `DelayedWETH` contract.
-contract DelayedWETH_Withdraw_Test is DelayedWETH_TestBase {
+contract DelayedWETH_Withdraw_Test is DelayedWETH_TestInit {
     function _unlockAlice(uint256 _amount) internal {
         vm.prank(alice);
         delayedWeth.unlock(alice, _amount);
@@ -233,7 +233,7 @@ contract DelayedWETH_Withdraw_Test is DelayedWETH_TestBase {
 
 /// @title DelayedWETH_Recover_Test
 /// @notice Tests the `recover` function of the `DelayedWETH` contract.
-contract DelayedWETH_Recover_Test is DelayedWETH_TestBase {
+contract DelayedWETH_Recover_Test is DelayedWETH_TestInit {
     uint256 internal constant MAX_FALLBACK_GAS_USAGE = 20_000_000;
 
     function _mockProxyAdminOwner(address _owner) internal {
@@ -307,7 +307,7 @@ contract DelayedWETH_Recover_Test is DelayedWETH_TestBase {
 
 /// @title DelayedWETH_Hold_Test
 /// @notice Tests the `hold` function of the `DelayedWETH` contract.
-contract DelayedWETH_Hold_Test is DelayedWETH_TestBase {
+contract DelayedWETH_Hold_Test is DelayedWETH_TestInit {
     /// @notice Tests that holding WETH succeeds.
     function test_hold_byOwner_succeeds() public {
         _depositAlice(DEFAULT_AMOUNT);

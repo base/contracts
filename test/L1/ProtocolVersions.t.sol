@@ -374,7 +374,7 @@ contract ProtocolVersions_RegisterUpgrade_Test is ProtocolVersions_TestInit {
     }
 
     /// @notice Tests that a zero minProtocolVersion leaves the current minimum unchanged.
-    function test_registerUpgrade_zeroMinProtocolVersion_leavesUnchanged_succeeds() external {
+    function test_registerUpgrade_zeroMinProtocolVersionUnchanged_succeeds() external {
         vm.prank(_owner);
         protocolVersions.setMinimumProtocolVersion(7);
 
@@ -1022,7 +1022,7 @@ contract ProtocolVersions_Uncategorized_Test is ProtocolVersions_TestInit {
     }
 
     /// @notice Tests that `scheduleId(id)` reverts for an unregistered upgrade.
-    function test_scheduleId_byId_unregistered_reverts() external {
+    function test_scheduleId_unregisteredById_reverts() external {
         vm.expectRevert(abi.encodeWithSelector(IProtocolVersions.ProtocolVersions_UnknownUpgrade.selector, uint256(0)));
         protocolVersions.scheduleId(0);
     }
@@ -1033,7 +1033,7 @@ contract ProtocolVersions_Uncategorized_Test is ProtocolVersions_TestInit {
 contract ProtocolVersions_ActivatedScheduleId_Test is ProtocolVersions_TestInit {
     /// @notice An empty registry and a registry containing only inactive entries both commit to the
     ///         zero hash-chain seed.
-    function test_activatedScheduleId_noneActivated_returnsSeed() external {
+    function test_activatedScheduleId_noneActivated_succeeds() external {
         assertEq(protocolVersions.activatedScheduleId(uint64(block.timestamp)), bytes32(0));
 
         uint64 future = uint64(block.timestamp) + protocolVersions.MIN_NOTICE() + 100;

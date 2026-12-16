@@ -277,6 +277,10 @@ lint-forge-tests-check: build lint-forge-tests-check-no-build
 lint-check:
   forge fmt --check
 
+# Checks Solidity lints via forge lint.
+forge-lint-check:
+  forge lint --deny notes
+
 # Checks that spacer variables are correctly inserted without building.
 validate-spacers-no-build:
   go run ./scripts/checks/spacers
@@ -287,12 +291,14 @@ validate-spacers: build validate-spacers-no-build
 # Runs all checks.
 check:
   just lint-check
+  just forge-lint-check
   go test ./...
   just snapshots-check
   just size-check
   just validate-spacers-no-build
   just forge-build
   just interfaces-check-no-build
+  just lint-forge-tests-check-no-build
 
 ########################################################
 #                      DEV TOOLS                       #
