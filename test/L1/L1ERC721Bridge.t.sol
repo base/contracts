@@ -145,9 +145,6 @@ contract L1ERC721Bridge_Constructor_Test is L1ERC721Bridge_TestInit {
         assertEq(address(impl.MESSENGER()), address(0));
         assertEq(address(impl.messenger()), address(0));
         assertEq(address(impl.systemConfig()), address(0));
-
-        // The constructor now uses _disableInitializers, whereas OP Mainnet has the other bridge in storage
-        returnIfForkTest("L1ERC721Bridge_Test: impl storage differs on forked network");
         assertEq(address(impl.OTHER_BRIDGE()), address(0));
         assertEq(address(impl.otherBridge()), address(0));
     }

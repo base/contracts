@@ -32,27 +32,16 @@ abstract contract CommonTest is Test, Setup, Events {
     IOptimismMintableERC20Full RemoteL1Token;
 
     function setUp() public virtual override {
-        // Setup.setup() may switch the tests over to a newly forked network. Therefore
-        // state modifying cheatcodes must be run after Setup.setup(), otherwise the
-        // changes will not be persisted into the new network.
         Setup.setUp();
-
-        // Set the code for 0xbeefcafe to a single non-zero byte. We use this address as a signal
-        // that something is running in the testing environment and not production, useful for
-        // forked tests.
-        vm.etch(address(0xbeefcafe), bytes(hex"01"));
 
         alice = makeAddr("alice");
         bob = makeAddr("bob");
         vm.deal(alice, DEFAULT_TEST_BALANCE);
         vm.deal(bob, DEFAULT_TEST_BALANCE);
 
-        if (!isForkTest()) {
-            // Modifying these values on a fork test causes issues.
-            vm.warp(deploy.cfg().l2OutputOracleStartingTimestamp() + 1);
-            vm.roll(deploy.cfg().l2OutputOracleStartingBlockNumber() + 1);
-            vm.fee(1 gwei);
-        }
+        vm.warp(deploy.cfg().l2OutputOracleStartingTimestamp() + 1);
+        vm.roll(deploy.cfg().l2OutputOracleStartingBlockNumber() + 1);
+        vm.fee(1 gwei);
 
         vm.etch(address(ffi), vm.getDeployedCode("FFIInterface.sol:FFIInterface"));
         vm.allowCheatcodes(address(ffi));
@@ -72,17 +61,13 @@ abstract contract CommonTest is Test, Setup, Events {
     function bridgeInitializerSetUp() internal {
         L1Token = new ERC20("Native L1 Token", "L1T");
 
-        if (isForkTest()) {
-            L2Token = IOptimismMintableERC20Full(makeAddr("L2Token"));
-        } else {
-            L2Token = IOptimismMintableERC20Full(
-                l2OptimismMintableERC20Factory.createStandardL2Token(
-                    address(L1Token),
-                    string(abi.encodePacked("L2-", L1Token.name())),
-                    string(abi.encodePacked("L2-", L1Token.symbol()))
-                )
-            );
-        }
+        L2Token = IOptimismMintableERC20Full(
+            l2OptimismMintableERC20Factory.createStandardL2Token(
+                address(L1Token),
+                string(abi.encodePacked("L2-", L1Token.name())),
+                string(abi.encodePacked("L2-", L1Token.symbol()))
+            )
+        );
 
         NativeL2Token = new ERC20("Native L2 Token", "L2T");
 

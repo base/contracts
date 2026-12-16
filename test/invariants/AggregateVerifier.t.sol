@@ -1389,7 +1389,6 @@ contract AggregateVerifier_Invariant_Test is CommonTest {
     CheckingVerifier private _zkVerifier;
 
     function setUp() public override {
-        skipIfForkTest("AggregateVerifier invariant requires a local deployment");
         super.setUp();
 
         GameType gameType = anchorStateRegistry.respectedGameType();

@@ -836,7 +836,6 @@ contract OptimismPortal2_Withdrawals_Invariant_Test is OptimismPortal2_TestInit 
     }
 
     function setUp() public override {
-        skipIfForkTest("OptimismPortal2 withdrawal invariant requires a local deployment");
         super.setUp();
         // Start with 0.8 ETH so W1 (1 ETH) begins underfunded and exercises low-balance finalization before donations.
         vm.deal(address(optimismPortal2), 0.8 ether);

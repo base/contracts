@@ -463,7 +463,7 @@ contract DisputeGameFactory_FindLatestGames_Test is DisputeGameFactory_TestInit 
     )
         public
     {
-        _numGames = bound(_numGames, 0, isForkTest() ? 5 : 32);
+        _numGames = bound(_numGames, 0, 32);
         _numSearchedGames = bound(_numSearchedGames, 0, _numGames);
         _n = bound(_n, 0, _numSearchedGames);
 

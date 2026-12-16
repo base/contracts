@@ -286,9 +286,6 @@ contract L2CrossDomainMessenger_Uncategorized_Test is L2CrossDomainMessenger_Tes
         // release is available that includes #9904. That will allow us to use this test to check
         // for changes to the EVM itself that might cause our gas formula to be incorrect.
 
-        // Skip if this is a fork test, won't work.
-        skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
-
         // Using smaller uint so the fuzzer doesn't give as many massive values that get bounded.
         // Keep fuzz message length bounded for fast CI execution; larger payloads up to 350 KB are
         // covered by `testFuzz_relayMessage_largePayloadBaseGasSufficient_succeeds`.
@@ -397,7 +394,6 @@ contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit 
     ///         through `OptimismPortal2.finalizeWithdrawalTransaction` within EIP-7825's 16,777,216
     ///         L1 transaction gas cap, while the old uncapped EIP-7623 floor would exceed the cap.
     function test_baseGas_largeMessageFinalizesUnderEIP7825_succeeds() external {
-        skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
         bytes memory largeMessage = new bytes(350_016);
         for (uint256 i = 0; i < largeMessage.length; i++) {
             largeMessage[i] = bytes1(0xab);
@@ -463,7 +459,6 @@ contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit 
     ///         prevents post-call OOG across small/medium/large payloads with cold state, ETH value,
     ///         and an EIP-7702 delegated target.
     function test_relayMessage_preventsPostCallOOGAcrossSizes_succeeds() external {
-        skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
         uint256[4] memory sizes = [uint256(20_000), 48_000, 119_427, 350_016];
         address impl = addressManager.getAddress("OVM_L1CrossDomainMessenger");
         address burnerImpl = address(new GasBurner(type(uint32).max));
@@ -507,7 +502,6 @@ contract L2CrossDomainMessenger_BaseGas_Test is L2CrossDomainMessenger_TestInit 
     )
         external
     {
-        skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
         uint256 size = bound(_size, 13_000, 350_016);
         uint32 minGasLimit = uint32(bound(_minGasLimit, 0, 1_000_000));
         uint256 value = bound(_value, 0, 10 ether);

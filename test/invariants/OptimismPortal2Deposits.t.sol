@@ -397,7 +397,6 @@ contract OptimismPortal2_Deposits_Invariant_Test is CommonTest {
     }
 
     function setUp() public override {
-        skipIfForkTest("OptimismPortal2 deposit invariant requires a local deployment");
         super.setUp();
         _resourceConfig = systemConfig.resourceConfig();
         _handler =
