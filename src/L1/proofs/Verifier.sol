@@ -23,6 +23,9 @@ abstract contract Verifier is IVerifier {
     /// @notice Thrown when the caller trying to nullify is not a proper dispute game.
     error NotProperGame();
 
+    /// @notice Thrown when a required address argument is the zero address.
+    error ZeroAddress();
+
     /// @notice Modifier to prevent execution if the verifier has been nullified.
     modifier notNullified() {
         if (nullified) revert Nullified();
@@ -30,6 +33,7 @@ abstract contract Verifier is IVerifier {
     }
 
     constructor(IAnchorStateRegistry anchorStateRegistry) {
+        if (address(anchorStateRegistry) == address(0)) revert ZeroAddress();
         ANCHOR_STATE_REGISTRY = anchorStateRegistry;
     }
 
