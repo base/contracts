@@ -2,7 +2,7 @@
 pragma solidity ^0.8.15;
 
 // Libraries
-import { GameType, Hash, Claim } from "src/libraries/bridge/LibUDT.sol";
+import { GameType, Hash } from "src/libraries/bridge/LibUDT.sol";
 
 ////////////////////////////////////////////////////////////////
 //                `DisputeGameFactory` Errors                 //

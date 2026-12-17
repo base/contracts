@@ -19,7 +19,6 @@ import { IOptimismMintableERC20Factory } from "interfaces/universal/IOptimismMin
 import { IProtocolVersions } from "interfaces/L1/IProtocolVersions.sol";
 
 import { Proposal } from "src/libraries/bridge/Types.sol";
-import { Claim } from "src/libraries/bridge/LibUDT.sol";
 
 library Types {
     /// @notice Represents the roles that can be set when deploying a standard OP Stack chain.
@@ -94,6 +93,8 @@ library Types {
     function chainIdToBatchInboxAddress(uint256 _l2ChainId) internal pure returns (address) {
         bytes1 versionByte = 0x00;
         bytes32 hashedChainId = keccak256(bytes.concat(bytes32(_l2ChainId)));
+        // casting to 'bytes19' is intentional: takes the leading 19 bytes of the hash per the batch inbox convention.
+        // forge-lint: disable-next-line(unsafe-typecast)
         bytes19 first19Bytes = bytes19(hashedChainId);
         return address(uint160(bytes20(bytes.concat(versionByte, first19Bytes))));
     }

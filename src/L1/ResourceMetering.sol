@@ -112,6 +112,8 @@ abstract contract ResourceMetering is Initializable {
                     _value: Arithmetic.cdexp({
                         _coefficient: newBaseFee,
                         _denominator: int256(uint256(config.baseFeeMaxChangeDenominator)),
+                        // casting to 'int256' is safe because blockDiff is well below type(int256).max.
+                        // forge-lint: disable-next-line(unsafe-typecast)
                         _exponent: int256(blockDiff - 1)
                     }),
                     _min: int256(uint256(config.minimumBaseFee)),
@@ -120,6 +122,8 @@ abstract contract ResourceMetering is Initializable {
             }
 
             // Update new base fee, reset bought gas, and update block number.
+            // casting to 'uint128' is safe because newBaseFee is clamped to [minimumBaseFee, maximumBaseFee].
+            // forge-lint: disable-next-line(unsafe-typecast)
             params.prevBaseFee = uint128(uint256(newBaseFee));
             params.prevBoughtGas = 0;
             params.prevBlockNum = uint64(block.number);

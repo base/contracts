@@ -78,6 +78,20 @@ wrap_comments=true
 
 [lint]
 lint_on_build = false
+# Keep vendor exclusion in sync with `forge-lint-check` in `justfile`.
+ignore = ["src/vendor/**"]
+exclude_lints = [
+  "asm-keccak256",
+  "mixed-case-function",
+  "mixed-case-variable",
+  "screaming-snake-case-const",
+  "screaming-snake-case-immutable",
+  # Scripts and tests legitimately invoke FFI/filesystem cheatcodes; zero hits in src/.
+  "unsafe-cheatcode",
+  # Enforced on non-vendor src/ and scripts/ via `just forge-lint-check`; excluded globally because fuzz tests wrap `bound()` in uintN casts.
+  "unsafe-typecast",
+  "unwrapped-modifier-logic",
+]
 
 ################################################################
 #                         PROFILE: CI                          #

@@ -21,11 +21,11 @@
   },
   "src/L1/SystemConfig.sol:SystemConfig": {
     "initCodeHash": "0x4a83d1725257aee27f58f9874c543e55b89c3112e190c62ab4858e3c4dbf5bc3",
-    "sourceCodeHash": "0x51ee250a08a99b08e366b04fc621bc62918743a263cb3f380732b60677da1957"
+    "sourceCodeHash": "0x8e8a236592050a2719e2e1ba657ebec781bb2e9d63b1f1b16d3dc12a6ae27306"
   },
   "src/L1/proofs/AggregateVerifier.sol:AggregateVerifier": {
     "initCodeHash": "0x91a51808e37fa282a974cb5028e0ba517e04c903ce594b393cfda9dcc5408188",
-    "sourceCodeHash": "0xdace3db84a70b9fd9bc4dd508184bc01af55568e78974381188fde5ddbb3509a"
+    "sourceCodeHash": "0x929295f7a4687b9f6f116d85d7b5d7613d6398e2b008301368b3cb1dbe6056eb"
   },
   "src/L1/proofs/AnchorStateRegistry.sol:AnchorStateRegistry": {
     "initCodeHash": "0xedf834940e0e600739722d1548955d6888e85144d165ad738353e136da000190",
@@ -65,7 +65,7 @@
   },
   "src/L2/GasPriceOracle.sol:GasPriceOracle": {
     "initCodeHash": "0xf72c23d9c3775afd7b645fde429d09800622d329116feb5ff9829634655123ca",
-    "sourceCodeHash": "0xdad9c2d86a8164448f86369b227d245c9da0fef0ea3810446c5cc965ddee7092"
+    "sourceCodeHash": "0x400c4ed19d2125563e482350b22efc341fe54fb9b32b8fdbf93b2fa7cead9f2d"
   },
   "src/L2/L1Block.sol:L1Block": {
     "initCodeHash": "0xa6dd2668435fc510161fb2085e2fd77ef0cd6735d3e96a3f839b10c064f00317",

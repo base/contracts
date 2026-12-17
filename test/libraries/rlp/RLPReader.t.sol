@@ -4,7 +4,13 @@ pragma solidity 0.8.15;
 import { stdError } from "lib/forge-std/src/Test.sol";
 import { Test } from "lib/forge-std/src/Test.sol";
 import { RLPReader } from "src/libraries/rlp/RLPReader.sol";
-import "src/libraries/rlp/RLPErrors.sol";
+import {
+    ContentLengthMismatch,
+    EmptyItem,
+    InvalidDataRemainder,
+    InvalidHeader,
+    UnexpectedList
+} from "src/libraries/rlp/RLPErrors.sol";
 
 /// @title RLPReader_readBytes_Test
 /// @notice Tests the `readBytes` function of the `RLPReader` library.

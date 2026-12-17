@@ -261,7 +261,7 @@ contract ProtocolVersions_Invariant_Harness {
                 }
                 if (_frozenTimestamps[idx] != 0) hasFrozenAfter = true;
             } else if (hasFrozenAfter) {
-                staticHolesMask |= 1 << idx;
+                staticHolesMask |= uint256(1) << idx;
             }
         }
     }
@@ -274,12 +274,16 @@ contract ProtocolVersions_Invariant_Harness {
 
         for (uint256 i; i < _schedule.length; i++) {
             uint64 ts = _schedule[i];
-            if (ts == 0 || (boundaryPinnedMask & (1 << i)) != 0 || ts >= immutableCutoff) continue;
-            boundaryPinnedMask |= 1 << i;
+            if (ts == 0 || (boundaryPinnedMask & (uint256(1) << i)) != 0 || ts >= immutableCutoff) continue;
+            boundaryPinnedMask |= uint256(1) << i;
             uint256 count = _boundaryObservations.length;
             if (count >= 2 && _boundaryObservations[count - 2].timestamp == ts) continue;
-            _boundaryObservations.push(Observation(ts, expectedActivatedScheduleId(_schedule, links, ts)));
-            _boundaryObservations.push(Observation(ts - 1, expectedActivatedScheduleId(_schedule, links, ts - 1)));
+            _boundaryObservations.push(
+                Observation({ timestamp: ts, scheduleId: expectedActivatedScheduleId(_schedule, links, ts) })
+            );
+            _boundaryObservations.push(
+                Observation({ timestamp: ts - 1, scheduleId: expectedActivatedScheduleId(_schedule, links, ts - 1) })
+            );
         }
 
         _pinWindow(_schedule, links, _now);
@@ -294,7 +298,7 @@ contract ProtocolVersions_Invariant_Harness {
     function _pinWindow(uint64[] memory _schedule, bytes32[] memory _links, uint64 _timestamp) private {
         bytes32 expected = expectedActivatedScheduleId(_schedule, _links, _timestamp);
         if (_windowObservations.length < MAX_WINDOW_OBSERVATIONS) {
-            _windowObservations.push(Observation(_timestamp, expected));
+            _windowObservations.push(Observation({ timestamp: _timestamp, scheduleId: expected }));
         } else {
             Observation storage slot = _windowObservations[_nextEvictSlot];
             slot.timestamp = _timestamp;
@@ -498,7 +502,7 @@ abstract contract ProtocolVersions_Invariant_Base is CommonTest {
                 prevNonZero = ts;
             }
             if (frozen[i] != 0) assertEq(ts, frozen[i], "schedule: frozen entry mutated");
-            if ((holesMask & (1 << i)) != 0) assertEq(ts, 0, "schedule: static hole filled");
+            if ((holesMask & (uint256(1) << i)) != 0) assertEq(ts, 0, "schedule: static hole filled");
 
             expected = keccak256(abi.encode(expected, i, ts));
             links[i + 1] = expected;
@@ -523,7 +527,7 @@ abstract contract ProtocolVersions_Invariant_Base is CommonTest {
         uint256 pinnedMask = _handler.boundaryPinnedMask();
         for (uint256 i; i < _schedule.length; i++) {
             uint64 ts = _schedule[i];
-            if (ts == 0 || (pinnedMask & (1 << i)) != 0) continue;
+            if (ts == 0 || (pinnedMask & (uint256(1) << i)) != 0) continue;
             assertEq(
                 _target.activatedScheduleId(ts - 1),
                 expectedActivatedScheduleId(_schedule, _links, ts - 1),

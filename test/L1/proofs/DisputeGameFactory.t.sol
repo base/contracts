@@ -9,7 +9,7 @@ import { ForgeArtifacts, StorageSlot } from "scripts/libraries/ForgeArtifacts.so
 
 // Libraries
 import { Claim, Timestamp } from "src/libraries/bridge/LibUDT.sol";
-import "src/libraries/bridge/Types.sol";
+import { GameType, GameTypes, Hash, Proposal } from "src/libraries/bridge/Types.sol";
 import { AggregateVerifier } from "src/L1/proofs/AggregateVerifier.sol";
 
 // Interfaces
