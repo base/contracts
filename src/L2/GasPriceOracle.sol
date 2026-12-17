@@ -288,13 +288,14 @@ contract GasPriceOracle is ISemver {
     /// @param _fastLzSize fastlz compressed tx size.
     /// @return Number of bytes in the compressed transaction
     function _fjordLinearRegression(uint256 _fastLzSize) internal pure returns (uint256) {
-        // casting to 'int256' is safe because calldata sizes keep COST_FASTLZ_COEF * _fastLzSize well within int256.
+        // casting to 'int256' is safe for realistic transaction sizes (calldata-bounded in getL1Fee/getL1GasUsed,
+        // caller-supplied in getL1FeeUpperBound); upstream OP Stack math preserved verbatim.
         // forge-lint: disable-next-line(unsafe-typecast)
         int256 estimatedSize = COST_INTERCEPT + int256(COST_FASTLZ_COEF * _fastLzSize);
-        // casting to 'int256' is safe because MIN_TRANSACTION_SIZE is a small constant (40).
+        // casting to 'int256' is safe because MIN_TRANSACTION_SIZE is a small constant (100).
         // forge-lint: disable-next-line(unsafe-typecast)
         if (estimatedSize < int256(MIN_TRANSACTION_SIZE) * 1e6) {
-            // casting to 'int256' is safe because MIN_TRANSACTION_SIZE is a small constant (40).
+            // casting to 'int256' is safe because MIN_TRANSACTION_SIZE is a small constant (100).
             // forge-lint: disable-next-line(unsafe-typecast)
             estimatedSize = int256(MIN_TRANSACTION_SIZE) * 1e6;
         }

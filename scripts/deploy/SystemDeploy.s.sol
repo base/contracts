@@ -220,7 +220,11 @@ contract SystemDeploy is Script {
         config_ = AggregateVerifier.ScheduleConfig({
             protocolVersions: IProtocolVersions(address(0)),
             genesisBlockNumber: cfg.l2GenesisBlockNumber(),
+            // casting to 'uint64' is safe because genesisTimestamp <= type(uint64).max is enforced above.
+            // forge-lint: disable-next-line(unsafe-typecast)
             genesisTimestamp: uint64(genesisTimestamp),
+            // casting to 'uint64' is safe because blockTime <= type(uint64).max is enforced above.
+            // forge-lint: disable-next-line(unsafe-typecast)
             blockTime: uint64(blockTime)
         });
     }

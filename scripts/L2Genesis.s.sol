@@ -126,8 +126,8 @@ contract L2Genesis is Script {
 
     /// @notice Give all of the precompiles 1 wei
     function dealEthToPrecompiles() internal {
-        for (uint256 i; i < PRECOMPILE_COUNT; i++) {
-            vm.deal(address(uint160(i)), 1);
+        for (uint160 i; i < PRECOMPILE_COUNT; i++) {
+            vm.deal(address(i), 1);
         }
     }
 
@@ -143,8 +143,8 @@ contract L2Genesis is Script {
         bytes memory code = vm.getDeployedCode("src/universal/Proxy.sol:Proxy");
         uint160 prefix = uint160(0x420) << 148;
 
-        for (uint256 i = 0; i < Predeploys.PREDEPLOY_COUNT; i++) {
-            address addr = address(prefix | uint160(i));
+        for (uint160 i = 0; i < Predeploys.PREDEPLOY_COUNT; i++) {
+            address addr = address(prefix | i);
             if (Predeploys.notProxied(addr)) {
                 continue;
             }

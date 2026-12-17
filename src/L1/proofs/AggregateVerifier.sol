@@ -1155,14 +1155,14 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
             ? startingOutputRoot.root.raw()
             : intermediateOutputRoot(intermediateRootIndex - 1);
         (, uint256 intermediateBlockInterval) = intervalsForStartingBlock(startingOutputRoot.l2SequenceNumber);
-        // casting to 'uint64' is safe because intermediate blocks are <= l2SequenceNumber() (checked by _l2Timestamp).
+        // casting to 'uint64' is safe because initializeWithInitData enforces claimTimestamp <= block.timestamp
+        // (keeping l2SequenceNumber() well within uint64 for real L1 timestamps and configured genesis/intervals)
+        // and callers validate intermediateRootIndex < intermediateOutputRootsCount().
         // forge-lint: disable-start(unsafe-typecast)
         uint64 startingL2SequenceNumber =
             uint64(startingOutputRoot.l2SequenceNumber + intermediateRootIndex * intermediateBlockInterval);
-        // forge-lint: disable-end(unsafe-typecast)
-        // casting to 'uint64' is safe because intermediateBlockInterval <= blockInterval <= l2SequenceNumber().
-        // forge-lint: disable-next-line(unsafe-typecast)
         uint64 endingL2SequenceNumber = startingL2SequenceNumber + uint64(intermediateBlockInterval);
+        // forge-lint: disable-end(unsafe-typecast)
         return (startingRoot, startingL2SequenceNumber, endingL2SequenceNumber);
     }
 

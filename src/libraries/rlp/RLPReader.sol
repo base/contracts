@@ -31,6 +31,8 @@ library RLPReader {
     /// @notice Struct representing an RLP item.
     /// @custom:field length Length of the RLP item.
     /// @custom:field ptr    Pointer to the RLP item in memory.
+    // Upstream public struct name from Solidity-RLP.
+    // forge-lint: disable-next-line(pascal-case-struct)
     struct RLPItem {
         uint256 length;
         MemoryPointer ptr;

@@ -65,9 +65,9 @@ abstract contract ProxyAdminOwnedBase {
                         | uint256(bytes("OVM_L1CrossDomainMessenger").length * 2)
                 )
         ) {
-            // forge-lint: disable-end(unsafe-typecast)
             revert ProxyAdminOwnedBase_NotResolvedDelegateProxy();
         }
+        // forge-lint: disable-end(unsafe-typecast)
 
         // Ok, now we'll try to read the AddressManager slot.
         address addressManagerAddress = Storage.getAddress(keccak256(abi.encode(address(this), uint256(1))));
