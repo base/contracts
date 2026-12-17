@@ -21,7 +21,7 @@ import { Constants } from "src/libraries/Constants.sol";
 import { AddressAliasHelper } from "src/vendor/AddressAliasHelper.sol";
 import { Features } from "src/libraries/Features.sol";
 import { AggregateVerifier } from "src/L1/proofs/AggregateVerifier.sol";
-import "src/libraries/bridge/Types.sol";
+import { GameStatus, GameType, Proposal } from "src/libraries/bridge/Types.sol";
 import { Claim, Timestamp } from "src/libraries/bridge/LibUDT.sol";
 
 // Interfaces
@@ -1696,7 +1696,7 @@ contract OptimismPortal2_Params_Test is CommonTest {
 
         // Prevent values that would cause reverts
         vm.assume(uint256(_maxResourceLimit) + uint256(_systemTxMaxGas) <= gasLimit);
-        vm.assume(((_maxResourceLimit / _elasticityMultiplier) * _elasticityMultiplier) == _maxResourceLimit);
+        vm.assume(_maxResourceLimit % _elasticityMultiplier == 0);
 
         // Although we typically want to limit the usage of vm.assume, we've constructed the above
         // bounds to satisfy the assumptions listed in this specific section. These assumptions

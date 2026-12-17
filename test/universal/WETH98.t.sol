@@ -122,7 +122,7 @@ contract WETH98_Transfer_Test is WETH98_TestInit {
         vm.expectEmit(address(weth));
         emit Transfer(alice, bob, 1 ether);
         vm.prank(alice);
-        weth.transfer(bob, 1 ether);
+        assertTrue(weth.transfer(bob, 1 ether));
         assertEq(weth.balanceOf(alice), 0);
         assertEq(weth.balanceOf(bob), 1 ether);
     }
@@ -131,6 +131,7 @@ contract WETH98_Transfer_Test is WETH98_TestInit {
         _depositAlice(1 ether);
         vm.expectRevert(bytes(""));
         vm.prank(alice);
+        // forge-lint: disable-next-line(erc20-unchecked-transfer)
         weth.transfer(bob, 1 ether + 1);
     }
 }
@@ -145,7 +146,7 @@ contract WETH98_TransferFrom_Test is WETH98_TestInit {
         vm.expectEmit(address(weth));
         emit Transfer(alice, bob, 1 ether);
         vm.prank(bob);
-        weth.transferFrom(alice, bob, 1 ether);
+        assertTrue(weth.transferFrom(alice, bob, 1 ether));
         assertEq(weth.balanceOf(alice), 0);
         assertEq(weth.balanceOf(bob), 1 ether);
     }
@@ -156,6 +157,7 @@ contract WETH98_TransferFrom_Test is WETH98_TestInit {
         weth.approve(bob, 1 ether);
         vm.expectRevert(bytes(""));
         vm.prank(bob);
+        // forge-lint: disable-next-line(erc20-unchecked-transfer)
         weth.transferFrom(alice, bob, 1 ether + 1);
     }
 
@@ -165,6 +167,7 @@ contract WETH98_TransferFrom_Test is WETH98_TestInit {
         weth.approve(bob, 2 ether);
         vm.expectRevert(bytes(""));
         vm.prank(bob);
+        // forge-lint: disable-next-line(erc20-unchecked-transfer)
         weth.transferFrom(alice, bob, 1 ether + 1);
     }
 }

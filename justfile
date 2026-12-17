@@ -277,6 +277,11 @@ lint-forge-tests-check: build lint-forge-tests-check-no-build
 lint-check:
   forge fmt --check
 
+# Checks Solidity lints via forge lint (including unsafe-typecast on non-vendor src/).
+forge-lint-check:
+  forge lint --deny notes
+  forge lint --deny notes --only-lint unsafe-typecast -- $(find src -mindepth 1 -maxdepth 1 ! -name vendor | sort)
+
 # Checks that spacer variables are correctly inserted without building.
 validate-spacers-no-build:
   go run ./scripts/checks/spacers
@@ -287,6 +292,7 @@ validate-spacers: build validate-spacers-no-build
 # Runs all checks.
 check:
   just lint-check
+  just forge-lint-check
   go test ./...
   just snapshots-check
   just size-check

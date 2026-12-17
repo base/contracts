@@ -25,7 +25,7 @@ contract OptimismMintableERC20_Permit2_Test is OptimismMintableERC20_TestInit {
         _bridgeMint(alice, 100);
 
         vm.prank(L2Token.PERMIT2());
-        L2Token.transferFrom(alice, bob, 100);
+        assertTrue(L2Token.transferFrom(alice, bob, 100));
         assertEq(L2Token.balanceOf(bob), 100);
     }
 }

@@ -1155,8 +1155,13 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
             ? startingOutputRoot.root.raw()
             : intermediateOutputRoot(intermediateRootIndex - 1);
         (, uint256 intermediateBlockInterval) = intervalsForStartingBlock(startingOutputRoot.l2SequenceNumber);
+        // casting to 'uint64' is safe because intermediate blocks are <= l2SequenceNumber() (checked by _l2Timestamp).
+        // forge-lint: disable-start(unsafe-typecast)
         uint64 startingL2SequenceNumber =
             uint64(startingOutputRoot.l2SequenceNumber + intermediateRootIndex * intermediateBlockInterval);
+        // forge-lint: disable-end(unsafe-typecast)
+        // casting to 'uint64' is safe because intermediateBlockInterval <= blockInterval <= l2SequenceNumber().
+        // forge-lint: disable-next-line(unsafe-typecast)
         uint64 endingL2SequenceNumber = startingL2SequenceNumber + uint64(intermediateBlockInterval);
         return (startingRoot, startingL2SequenceNumber, endingL2SequenceNumber);
     }
@@ -1176,6 +1181,8 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         uint256 claimTimestamp =
             uint256(_slowL2Timestamp(firstFastBlock)) + (claimBlock - firstFastBlock) / FAST_BLOCKS_PER_SECOND;
         if (claimTimestamp > type(uint64).max) revert L2TimestampOverflow(claimBlock);
+        // casting to 'uint64' is safe because claimTimestamp <= type(uint64).max is enforced above.
+        // forge-lint: disable-next-line(unsafe-typecast)
         return uint64(claimTimestamp);
     }
 
@@ -1250,6 +1257,8 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         uint256 blocksSinceGenesis = claimBlock - L2_GENESIS_BLOCK_NUMBER;
         uint256 maxBlocks = (type(uint64).max - L2_GENESIS_TIMESTAMP) / L2_BLOCK_TIME;
         if (blocksSinceGenesis > maxBlocks) revert L2TimestampOverflow(claimBlock);
+        // casting to 'uint64' is safe because blocksSinceGenesis <= maxBlocks bounds the product to uint64.
+        // forge-lint: disable-next-line(unsafe-typecast)
         return L2_GENESIS_TIMESTAMP + uint64(blocksSinceGenesis * uint256(L2_BLOCK_TIME));
     }
 }

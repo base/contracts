@@ -565,6 +565,8 @@ contract SystemConfig is ProxyAdminOwnedBase, OwnableUpgradeable, Reinitializabl
         require(_config.elasticityMultiplier > 0, "SystemConfig: elasticity multiplier cannot be 0");
         // No precision loss when computing target resource limit.
         require(
+            // Intentional divisibility check: integer division followed by multiplication verifies zero remainder.
+            // forge-lint: disable-next-line(divide-before-multiply)
             ((_config.maxResourceLimit / _config.elasticityMultiplier) * _config.elasticityMultiplier)
                 == _config.maxResourceLimit,
             "SystemConfig: precision loss with target resource limit"

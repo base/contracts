@@ -56,6 +56,8 @@ abstract contract ProxyAdminOwnedBase {
         // that the storage slot for the mapping at slot 0 returns the string
         // "OVM_L1CrossDomainMessenger". We need to use Solidity's rules for how strings are stored
         // in storage slots to do this.
+        // casting between 'bytes32' and 'uint256' is lossless (identical 256-bit width).
+        // forge-lint: disable-start(unsafe-typecast)
         if (
             Storage.getBytes32(keccak256(abi.encode(address(this), uint256(0))))
                 != bytes32(
@@ -63,6 +65,7 @@ abstract contract ProxyAdminOwnedBase {
                         | uint256(bytes("OVM_L1CrossDomainMessenger").length * 2)
                 )
         ) {
+            // forge-lint: disable-end(unsafe-typecast)
             revert ProxyAdminOwnedBase_NotResolvedDelegateProxy();
         }
 

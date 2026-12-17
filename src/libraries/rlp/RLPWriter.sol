@@ -62,6 +62,8 @@ library RLPWriter {
     function _writeLength(uint256 _len, uint256 _offset) private pure returns (bytes memory out_) {
         if (_len < 56) {
             out_ = new bytes(1);
+            // casting to 'uint8' is safe because _len < 56 and _offset is 128 or 192.
+            // forge-lint: disable-next-line(unsafe-typecast)
             out_[0] = bytes1(uint8(_len) + uint8(_offset));
         } else {
             uint256 lenLen;
@@ -72,6 +74,8 @@ library RLPWriter {
             }
 
             out_ = new bytes(lenLen + 1);
+            // casting to 'uint8' is safe because lenLen <= 32 (byte length of uint256) and _offset is 128 or 192.
+            // forge-lint: disable-next-line(unsafe-typecast)
             out_[0] = bytes1(uint8(lenLen) + uint8(_offset) + 55);
             for (i = 1; i <= lenLen; i++) {
                 out_[i] = bytes1(uint8((_len / (256 ** (lenLen - i))) % 256));

@@ -70,6 +70,10 @@ jobs:
         run: just lint-check
         id: fmt
 
+      - name: Run Forge lint
+        run: just forge-lint-check
+        id: forge-lint
+
       - name: Run Go tests
         run: go test ./...
 

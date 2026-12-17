@@ -199,7 +199,7 @@ contract OptimismPortal2_Withdrawal_Harness {
     function addWithdrawal(Withdrawal calldata _withdrawal, IAggregateVerifier _game, uint256 _gameIndex) external {
         uint256 index = _withdrawals.length;
         _withdrawals.push(_withdrawal);
-        _games[index].push(GameRef(_game, _gameIndex));
+        _games[index].push(GameRef({ game: _game, index: _gameIndex }));
         _respectedGame[_game] = true;
         require(_registry.isGameRespected(_game), "addWithdrawal: fixture game not respected");
     }
@@ -265,7 +265,7 @@ contract OptimismPortal2_Withdrawal_Harness {
             );
         }
 
-        GameRef memory entry = GameRef(newGame, _factory.gameCount() - 1);
+        GameRef memory entry = GameRef({ game: newGame, index: _factory.gameCount() - 1 });
         if (slot == gameList.length) {
             gameList.push(entry);
         } else {
@@ -497,7 +497,8 @@ contract OptimismPortal2_Withdrawal_Harness {
             withdrawal.transaction, gameRef.index, withdrawal.outputRootProof, withdrawal.withdrawalProof
         ) {
             require(faultMask == 0, "prove: ineligible proof succeeded");
-            _ghostProven[withdrawal.hash][submitter] = GhostProof(gameRef.game, uint64(block.timestamp));
+            _ghostProven[withdrawal.hash][submitter] =
+                GhostProof({ game: gameRef.game, timestamp: uint64(block.timestamp) });
             ++ghostSubmitterCount[withdrawal.hash];
             _verifyProvenLogs(_vm.getRecordedLogs(), withdrawal, submitter);
 
