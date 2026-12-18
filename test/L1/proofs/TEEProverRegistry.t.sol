@@ -9,6 +9,8 @@ import { Sha2Ext } from "lib/nitro-validator/src/Sha2Ext.sol";
 import { Test } from "lib/forge-std/src/Test.sol";
 
 import { Proxy } from "src/universal/Proxy.sol";
+import { ProxyAdmin } from "src/universal/ProxyAdmin.sol";
+import { IProxyAdminOwnedBase } from "interfaces/L1/IProxyAdminOwnedBase.sol";
 
 import { IDisputeGameFactory } from "interfaces/L1/proofs/IDisputeGameFactory.sol";
 import { INitroValidator } from "interfaces/L1/proofs/tee/INitroValidator.sol";
@@ -161,6 +163,24 @@ contract TEEProverRegistryTest is Test {
 
         vm.expectRevert("Initializable: contract is already initialized");
         impl.initialize(owner, manager, new address[](0), TEST_GAME_TYPE);
+    }
+
+    function testFuzz_initialize_notProxyAdminOrProxyAdminOwner_reverts(address _caller) public {
+        DevTEEProverRegistry impl = new DevTEEProverRegistry({
+            nitroValidator: INitroValidator(address(teeProverRegistry.NITRO_VALIDATOR())),
+            factory: teeProverRegistry.DISPUTE_GAME_FACTORY()
+        });
+
+        address adminOwner = makeAddr("admin-owner");
+        ProxyAdmin admin = new ProxyAdmin(adminOwner);
+        Proxy proxy = new Proxy(address(admin));
+        vm.prank(adminOwner);
+        admin.upgrade(payable(address(proxy)), address(impl));
+
+        vm.assume(_caller != address(admin) && _caller != adminOwner && _caller != address(0));
+        vm.prank(_caller);
+        vm.expectRevert(IProxyAdminOwnedBase.ProxyAdminOwnedBase_NotProxyAdminOrProxyAdminOwner.selector);
+        TEEProverRegistry(address(proxy)).initialize(owner, manager, new address[](0), TEST_GAME_TYPE);
     }
 
     function testInitialization() public view {
