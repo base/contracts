@@ -465,11 +465,6 @@ abstract contract ProtocolVersions_Invariant_Base is CommonTest {
         _assertRolesAndMinVersion();
     }
 
-    function setUp() public virtual override {
-        skipIfForkTest("ProtocolVersions invariant requires a local ProtocolVersions deployment");
-        super.setUp();
-    }
-
     function _initInvariant(IProtocolVersions _protocolVersions, address _owner, address _admin) internal {
         _target = _protocolVersions;
         _handler = new ProtocolVersions_Invariant_Harness(_protocolVersions, vm, _owner, _admin);

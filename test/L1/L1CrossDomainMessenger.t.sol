@@ -37,10 +37,6 @@ contract L1CrossDomainMessenger_Constructor_Test is L1CrossDomainMessenger_TestI
         assertEq(address(impl.systemConfig()), address(0));
         assertEq(address(impl.PORTAL()), address(0));
         assertEq(address(impl.portal()), address(0));
-
-        // The constructor now uses _disableInitializers, whereas OP Mainnet has the other
-        // messenger in storage
-        returnIfForkTest("L1CrossDomainMessenger_Test: impl storage differs on forked network");
         assertEq(address(impl.OTHER_MESSENGER()), address(0));
         assertEq(address(impl.otherMessenger()), address(0));
         vm.expectRevert(IProxyAdminOwnedBase.ProxyAdminOwnedBase_NotResolvedDelegateProxy.selector);
@@ -326,7 +322,6 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
     ///         from cold state through a relayer hop and `L2CrossDomainMessenger`'s Proxy within
     ///         EIP-7825's 16,777,216 L2 tx gas cap while delivering the full `maxMinGas` to target.
     function test_sendMessage_maxCalldataReplayUnderEIP7825_succeeds() external {
-        skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
         vm.roll(block.number + 1);
 
         // 119,744 non-zero bytes + 228 bytes relayMessage ABI framing = 119,972 <= 120,000 portal cap.
@@ -344,7 +339,6 @@ contract L1CrossDomainMessenger_SendMessage_Test is L1CrossDomainMessenger_TestI
     ///         and `L2CrossDomainMessenger`'s Proxy within EIP-7825's 16,777,216 L2 tx gas cap while
     ///         delivering the full `_minGasLimit` to target.
     function test_sendMessage_smallPayloadReplayUnderEIP7825_succeeds() external {
-        skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
         vm.roll(block.number + 1);
         _assertReplayUnderEIP7825(hex"", 15_247_812);
     }
@@ -692,9 +686,6 @@ contract L1CrossDomainMessenger_Uncategorized_Test is L1CrossDomainMessenger_Tes
         // TODO(#14609): Update this test to use default.isolate = true once a new stable Foundry
         // release is available that includes #9904. That will allow us to use this test to check
         // for changes to the EVM itself that might cause our gas formula to be incorrect.
-
-        // Skip if this is a fork test, won't work.
-        skipIfForkTest("L2CrossDomainMessenger doesn't exist on L1 in forked test");
 
         // Using smaller uint so the fuzzer doesn't give as many massive values that get bounded.
         // Keep fuzz message length bounded for fast CI execution; larger payloads up to 350 KB are

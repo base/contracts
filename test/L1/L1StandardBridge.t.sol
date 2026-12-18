@@ -49,9 +49,7 @@ abstract contract L1StandardBridge_TestInit is CommonTest {
     /// @notice Asserts the expected calls and events for bridging ETH depending on whether the
     ///         bridge call is legacy or not.
     function _preBridgeETH(bool isLegacy, uint256 value) internal {
-        if (!isForkTest()) {
-            assertEq(address(optimismPortal2).balance, 0, "OptimismPortal2 balance should be 0");
-        }
+        assertEq(address(optimismPortal2).balance, 0, "OptimismPortal2 balance should be 0");
         uint256 nonce = l1CrossDomainMessenger.messageNonce();
         address l1MessengerAliased = AddressAliasHelper.applyL1ToL2Alias(address(l1CrossDomainMessenger));
 
@@ -172,10 +170,6 @@ contract L1StandardBridge_Constructor_Test is CommonTest {
     function test_constructor_succeeds() external view {
         IL1StandardBridge impl = IL1StandardBridge(payable(EIP1967Helper.getImplementation(address(l1StandardBridge))));
         assertEq(address(impl.systemConfig()), address(0));
-
-        // The constructor now uses _disableInitializers, whereas OP Mainnet has these values in
-        // storage.
-        returnIfForkTest("L1StandardBridge_Initialize_Test: impl storage differs on forked network");
         assertEq(address(impl.MESSENGER()), address(0));
         assertEq(address(impl.messenger()), address(0));
         assertEq(address(impl.OTHER_BRIDGE()), address(0));

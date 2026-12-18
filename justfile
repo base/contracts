@@ -93,65 +93,6 @@ test *ARGS: build-go-ffi
 test-dev *ARGS: build-go-ffi
   FOUNDRY_PROFILE=lite forge test {{ARGS}}
 
-# Default block number for the forked upgrade path.
-
-export sepoliaBlockNumber := "9366100"
-export mainnetBlockNumber := "23530400"
-
-export pinnedBlockNumber := if env_var_or_default("FORK_BASE_CHAIN", "") == "mainnet" {
-    mainnetBlockNumber
-} else if env_var_or_default("FORK_BASE_CHAIN", "") == "sepolia" {
-    sepoliaBlockNumber
-} else {
-    mainnetBlockNumber
-}
-
-print-pinned-block-number:
-  echo $pinnedBlockNumber
-
-# Prepares the environment for upgrade path variant of contract tests and coverage.
-# Env Vars:
-# - ETH_RPC_URL must be set to a production (Sepolia or Mainnet) RPC URL.
-# - SUPERCHAIN_OPS_ALLOCS_PATH must point to simulated post-upgrade state from superchain-ops.
-# - FORK_BLOCK_NUMBER can be set in the env, or else will fallback to the default block number.
-#   Reusing the default block number greatly speeds up the test execution time by caching the
-#   rpc call responses in ~/.foundry/cache/rpc. The default block will need to be updated
-#   when the L1 chain is upgraded.
-prepare-upgrade-env *ARGS : build-go-ffi
-  #!/bin/bash
-  export FORK_BLOCK_NUMBER=$pinnedBlockNumber
-  echo "Running upgrade tests at block $FORK_BLOCK_NUMBER"
-  export FORK_RPC_URL=$ETH_RPC_URL
-  export FORK_RETRIES=10
-  export FORK_BACKOFF=1000
-  export FORK_TEST=true
-  {{ARGS}} \
-  --match-path "test/L1/**"
-
-# Runs upgrade path variant of contract tests.
-test-upgrade *ARGS:
-  just prepare-upgrade-env "forge test {{ARGS}}"
-
-test-upgrade-rerun *ARGS: build-go-ffi
-  just test-upgrade {{ARGS}} --rerun -vvvv
-
-# Starts a local anvil node with a mainnet fork and sends it to the background
-# Requires ETH_RPC_URL to be set to a production (Sepolia or Mainnet) RPC URL.
-anvil-fork:
-  anvil --fork-url $ETH_RPC_URL
-
-# Use anvil-fork in a separate terminal before running this command.
-# Requires SUPERCHAIN_OPS_ALLOCS_PATH with simulated post-upgrade state from superchain-ops.
-# Helpful for debugging.
-test-upgrade-against-anvil *ARGS: build-go-ffi
-  #!/bin/bash
-  echo "Running upgrade tests at block $pinnedBlockNumber"
-  export FORK_BLOCK_NUMBER=$pinnedBlockNumber
-  export FORK_RPC_URL=http://127.0.0.1:8545
-  export FORK_TEST=true
-  forge test {{ARGS}} \
-  --match-path "test/L1/**"
-
 # Runs standard contract tests with rerun flag.
 test-rerun: build-go-ffi
   forge test --rerun -vvv
@@ -167,20 +108,6 @@ coverage: build-go-ffi
 # Runs contract coverage with lcov.
 coverage-lcov *ARGS: build-go-ffi
   forge coverage {{ARGS}} --report lcov --report-file lcov.info
-
-# Runs upgrade path variant of contract coverage tests.
-coverage-upgrade *ARGS:
-  just prepare-upgrade-env "forge coverage {{ARGS}}"
-
-# Runs contract coverage with lcov.
-coverage-lcov-upgrade *ARGS: build-go-ffi
-  just coverage-upgrade {{ARGS}} --report lcov --report-file lcov-upgrade.info
-
-# Runs coverage-lcov and coverage-lcov-upgrade and merges their output files info one file
-coverage-lcov-all *ARGS:
-  just coverage-lcov {{ARGS}} && \
-  just coverage-lcov-upgrade {{ARGS}} && \
-  lcov -a lcov.info -a lcov-upgrade.info -o lcov-all.info
 
 ########################################################
 #                        DEPLOY                        #
