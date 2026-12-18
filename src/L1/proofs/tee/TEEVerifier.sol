@@ -10,13 +10,13 @@ import { TEEProverRegistry } from "./TEEProverRegistry.sol";
 import { Verifier } from "../Verifier.sol";
 
 /// @title TEEVerifier
-/// @notice Stateless TEE proof verifier that validates signatures against registered signers.
+/// @notice TEE proof verifier that validates signatures against registered signers.
 /// @dev This contract is designed to be used as the TEE_VERIFIER in the AggregateVerifier.
 ///      It verifies that proofs are signed by enclave addresses registered in TEEProverRegistry
 ///      via AWS Nitro attestation. PCR0 (enclave image hash) enforcement is handled by
 ///      AggregateVerifier, which bakes TEE_IMAGE_HASH into the journal that the enclave signs.
-///      The contract is intentionally stateless - all state related to output proposals and
-///      L1 origin verification is managed by the calling contract (e.g., AggregateVerifier).
+///      Aside from the inherited `nullified` flag in `Verifier`, all state related to output proposals
+///      and L1 origin verification is managed by the calling contract (e.g., AggregateVerifier).
 contract TEEVerifier is Verifier, ISemver {
     /// @notice The TEEProverRegistry contract that manages valid TEE signers.
     /// @dev Signers are registered via AWS Nitro attestation in TEEProverRegistry.
@@ -39,12 +39,14 @@ contract TEEVerifier is Verifier, ISemver {
 
     /// @notice Constructs the TEEVerifier contract.
     /// @param teeProverRegistry The TEEProverRegistry contract address.
+    /// @param anchorStateRegistry The anchor state registry for nullification checks.
     constructor(
         TEEProverRegistry teeProverRegistry,
         IAnchorStateRegistry anchorStateRegistry
     )
         Verifier(anchorStateRegistry)
     {
+        if (address(teeProverRegistry) == address(0)) revert ZeroAddress();
         TEE_PROVER_REGISTRY = teeProverRegistry;
     }
 
@@ -99,8 +101,8 @@ contract TEEVerifier is Verifier, ISemver {
     }
 
     /// @notice Semantic version.
-    /// @custom:semver 0.2.1
+    /// @custom:semver 0.2.2
     function version() public pure virtual returns (string memory) {
-        return "0.2.1";
+        return "0.2.2";
     }
 }
