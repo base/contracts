@@ -4,7 +4,7 @@ pragma solidity 0.8.15;
 // Testing utilities
 import { Test } from "lib/forge-std/src/Test.sol";
 import { CommonTest } from "test/setup/CommonTest.sol";
-import { ForgeArtifacts, StorageSlot } from "scripts/libraries/ForgeArtifacts.sol";
+import { ForgeArtifacts } from "scripts/libraries/ForgeArtifacts.sol";
 
 // Libraries
 import { Math } from "lib/openzeppelin-contracts/contracts/utils/math/Math.sol";
@@ -81,10 +81,12 @@ contract CrossDomainMessenger_ExternalRelay_Harness is Test {
 /// @notice Reusable test initialization for `CrossDomainMessenger` tests.
 abstract contract CrossDomainMessenger_TestInit is CommonTest {
     CrossDomainMessenger_ExternalRelay_Harness public er;
+    bytes32 internal portalL2SenderSlot;
 
     function setUp() public override {
         super.setUp();
         er = new CrossDomainMessenger_ExternalRelay_Harness(l1CrossDomainMessenger, address(optimismPortal2));
+        portalL2SenderSlot = bytes32(ForgeArtifacts.getSlot("OptimismPortal2", "l2Sender").slot);
     }
 
     function _versionedNonce(uint16 _version) internal pure returns (uint256) {
@@ -92,8 +94,7 @@ abstract contract CrossDomainMessenger_TestInit is CommonTest {
     }
 
     function _setPortalL2Sender(address _sender) internal {
-        StorageSlot memory senderSlot = ForgeArtifacts.getSlot("OptimismPortal2", "l2Sender");
-        vm.store(address(optimismPortal2), bytes32(senderSlot.slot), bytes32(abi.encode(_sender)));
+        vm.store(address(optimismPortal2), portalL2SenderSlot, bytes32(abi.encode(_sender)));
     }
 
     function _assertMessageStatus(bytes32 _hash, bool _successful, bool _failed) internal view {

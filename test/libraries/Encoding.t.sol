@@ -76,6 +76,7 @@ abstract contract Encoding_TestInit is CommonTest {
 /// @notice Tests the `encodeDepositTransaction` function of the `Encoding` contract.
 contract Encoding_EncodeDepositTransaction_Test is Encoding_TestInit {
     /// @notice Tests deposit transaction encoding.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testDiff_encodeDepositTransaction_succeeds(
         address _from,
         address _to,
@@ -103,6 +104,7 @@ contract Encoding_EncodeDepositTransaction_Test is Encoding_TestInit {
 /// @notice Tests the `encodeCrossDomainMessage` function of the `Encoding` contract.
 contract Encoding_EncodeCrossDomainMessage_Test is Encoding_TestInit {
     /// @notice Tests cross domain message encoding.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testDiff_encodeCrossDomainMessage_succeeds(
         uint240 _nonce,
         uint8 _version,
@@ -175,6 +177,7 @@ contract Encoding_EncodeSuperRootProof_Test is Encoding_TestInit {
     /// @param _timestamp The timestamp of the super root proof
     /// @param _length The number of output roots in the super root proof
     /// @param _seed The seed used to generate the output roots
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testDiff_encodeSuperRootProof_succeeds(uint64 _timestamp, uint256 _length, uint256 _seed) external {
         Types.SuperRootProof memory proof = _superRootProof(_timestamp, _length, _seed);
 
@@ -225,6 +228,7 @@ contract Encoding_Uncategorized_Test is Encoding_TestInit {
     }
 
     /// @notice Tests decoding a versioned nonce.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testDiff_decodeVersionedNonce_succeeds(uint240 _nonce, uint16 _version) external {
         uint256 nonce = uint256(Encoding.encodeVersionedNonce(_nonce, _version));
         (uint256 decodedNonce, uint256 decodedVersion) = ffi.decodeVersionedNonce(nonce);

@@ -51,13 +51,18 @@ contract L1CrossDomainMessenger_Constructor_Test is L1CrossDomainMessenger_TestI
 /// @title L1CrossDomainMessenger_Initialize_Test
 /// @notice Tests for the `initialize` function of the L1CrossDomainMessenger.
 contract L1CrossDomainMessenger_Initialize_Test is L1CrossDomainMessenger_TestInit {
+    StorageSlot internal initializedSlot;
+
+    function setUp() public override {
+        super.setUp();
+        initializedSlot = ForgeArtifacts.getSlot("L1CrossDomainMessenger", "_initialized");
+    }
+
     function _resetInitialized() internal {
-        StorageSlot memory initializedSlot = ForgeArtifacts.getSlot("L1CrossDomainMessenger", "_initialized");
         vm.store(address(l1CrossDomainMessenger), bytes32(initializedSlot.slot), bytes32(0));
     }
 
     function _initializedValue() internal view returns (uint8) {
-        StorageSlot memory initializedSlot = ForgeArtifacts.getSlot("L1CrossDomainMessenger", "_initialized");
         bytes32 slotVal = vm.load(address(l1CrossDomainMessenger), bytes32(initializedSlot.slot));
         return uint8((uint256(slotVal) >> (initializedSlot.offset * 8)) & 0xFF);
     }
@@ -434,6 +439,12 @@ contract SimpleRelayer {
 contract L1CrossDomainMessenger_Uncategorized_Test is L1CrossDomainMessenger_TestInit {
     bool reentrancyAttacked;
     uint256 constant reentrancyMessageValue = 50;
+    bytes32 internal portalL2SenderSlot;
+
+    function setUp() public override {
+        super.setUp();
+        portalL2SenderSlot = bytes32(ForgeArtifacts.getSlot("OptimismPortal2", "l2Sender").slot);
+    }
 
     function _versionedNonce(uint16 _version) internal pure returns (uint256) {
         return Encoding.encodeVersionedNonce({ _nonce: 0, _version: _version });
@@ -455,8 +466,7 @@ contract L1CrossDomainMessenger_Uncategorized_Test is L1CrossDomainMessenger_Tes
     }
 
     function _setPortalL2Sender(address _sender) internal {
-        StorageSlot memory senderSlot = ForgeArtifacts.getSlot("OptimismPortal2", "l2Sender");
-        vm.store(address(optimismPortal2), bytes32(senderSlot.slot), bytes32(abi.encode(_sender)));
+        vm.store(address(optimismPortal2), portalL2SenderSlot, bytes32(abi.encode(_sender)));
     }
 
     function _assertMessageStatus(bytes32 _hash, bool _successful, bool _failed) internal view {

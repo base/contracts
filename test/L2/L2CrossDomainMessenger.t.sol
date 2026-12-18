@@ -25,11 +25,16 @@ import { GameStatus } from "src/libraries/bridge/Types.sol";
 /// @notice Reusable test initialization for `L2CrossDomainMessenger` tests.
 abstract contract L2CrossDomainMessenger_TestInit is CommonTest {
     address internal constant recipient = address(0xabbaacdc);
+    bytes32 internal portalL2SenderSlot;
+
+    function setUp() public virtual override {
+        super.setUp();
+        portalL2SenderSlot = bytes32(ForgeArtifacts.getSlot("OptimismPortal2", "l2Sender").slot);
+    }
 
     /// @notice Sets `OptimismPortal2.l2Sender` to `_sender` using its artifact-resolved storage slot.
     function _setPortalL2Sender(address _sender) internal {
-        StorageSlot memory senderSlot = ForgeArtifacts.getSlot("OptimismPortal2", "l2Sender");
-        vm.store(address(optimismPortal2), bytes32(senderSlot.slot), bytes32(uint256(uint160(_sender))));
+        vm.store(address(optimismPortal2), portalL2SenderSlot, bytes32(uint256(uint160(_sender))));
     }
 
     /// @notice Computes EIP-7623 standard intrinsic gas and floor gas for raw transaction calldata.
