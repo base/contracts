@@ -67,9 +67,8 @@ abstract contract DeployDevBase is Script {
         proxyAdmin = new MinimalProxyAdmin(owner);
 
         Proxy proxy = new Proxy(msg.sender);
-        proxy.upgradeTo(factoryImpl);
+        proxy.upgradeToAndCall(factoryImpl, abi.encodeCall(DisputeGameFactory.initialize, (owner)));
         proxy.changeAdmin(address(proxyAdmin));
-        DisputeGameFactory(address(proxy)).initialize(owner);
         disputeGameFactory = address(proxy);
 
         MockAnchorStateRegistry asr = new MockAnchorStateRegistry();
@@ -94,7 +93,7 @@ abstract contract DeployDevBase is Script {
         teeProxy.upgradeToAndCall(
             teeRegistryImpl, abi.encodeCall(TEEProverRegistry.initialize, (owner, owner, initialProposers, gameType))
         );
-        teeProxy.changeAdmin(address(0xdead));
+        teeProxy.changeAdmin(address(proxyAdmin));
         teeProverRegistryProxy = address(teeProxy);
 
         teeVerifier = address(new TEEVerifier(TEEProverRegistry(teeProverRegistryProxy), mockAnchorRegistry));
