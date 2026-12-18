@@ -5,7 +5,7 @@ pragma solidity ^0.8.15;
 import { CommonTest } from "test/setup/CommonTest.sol";
 
 // Scripts
-import { ForgeArtifacts, StorageSlot } from "scripts/libraries/ForgeArtifacts.sol";
+import { ForgeArtifacts } from "scripts/libraries/ForgeArtifacts.sol";
 
 // Libraries
 import { Claim, Timestamp } from "src/libraries/bridge/LibUDT.sol";
@@ -111,9 +111,11 @@ abstract contract DisputeGameFactory_TestInit is CommonTest {
 /// @title DisputeGameFactory_Initialize_Test
 /// @notice Tests the `initialize` function of the `DisputeGameFactory` contract.
 contract DisputeGameFactory_Initialize_Test is DisputeGameFactory_TestInit {
-    function _initializedSlot() internal view returns (bytes32) {
-        StorageSlot memory slot = ForgeArtifacts.getSlot("DisputeGameFactory", "_initialized");
-        return bytes32(slot.slot);
+    bytes32 internal initializedSlot;
+
+    function setUp() public override {
+        super.setUp();
+        initializedSlot = bytes32(ForgeArtifacts.getSlot("DisputeGameFactory", "_initialized").slot);
     }
 
     /// @notice Tests that initialization reverts if called by a non-proxy admin or proxy admin
@@ -124,7 +126,7 @@ contract DisputeGameFactory_Initialize_Test is DisputeGameFactory_TestInit {
             _sender != address(disputeGameFactory.proxyAdmin()) && _sender != disputeGameFactory.proxyAdminOwner()
         );
 
-        vm.store(address(disputeGameFactory), _initializedSlot(), bytes32(0));
+        vm.store(address(disputeGameFactory), initializedSlot, bytes32(0));
 
         vm.expectRevert(IProxyAdminOwnedBase.ProxyAdminOwnedBase_NotProxyAdminOrProxyAdminOwner.selector);
         vm.prank(_sender);
@@ -135,7 +137,7 @@ contract DisputeGameFactory_Initialize_Test is DisputeGameFactory_TestInit {
     ///         but confirms that the initValue is not incremented incorrectly if an upgrade
     ///         function is not present.
     function test_initialize_correctInitializerValue_succeeds() public view {
-        bytes32 slotVal = vm.load(address(disputeGameFactory), _initializedSlot());
+        bytes32 slotVal = vm.load(address(disputeGameFactory), initializedSlot);
         uint8 val = uint8(uint256(slotVal) & 0xFF);
 
         assertEq(val, disputeGameFactory.initVersion());

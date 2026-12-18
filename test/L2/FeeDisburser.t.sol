@@ -447,7 +447,7 @@ contract FeeDisburserTest is Test {
 
     function testFuzz_constructor_validParams(address _l1Wallet, uint256 _interval) public {
         vm.assume(_l1Wallet != address(0));
-        vm.assume(_interval >= 24 hours && _interval <= 365 days * 10); // Reasonable upper bound
+        _interval = bound(_interval, 24 hours, 365 days * 10); // Reasonable upper bound
 
         FeeDisburser newDisburser = new FeeDisburser(_l1Wallet, _interval);
 
@@ -456,7 +456,7 @@ contract FeeDisburserTest is Test {
     }
 
     function testFuzz_constructor_revert_intervalTooLow(uint256 _interval) public {
-        vm.assume(_interval < 24 hours);
+        _interval = bound(_interval, 0, 24 hours - 1);
 
         vm.expectRevert(FeeDisburser.IntervalTooLow.selector);
         new FeeDisburser(L1_WALLET, _interval);

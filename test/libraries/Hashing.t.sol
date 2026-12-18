@@ -66,6 +66,7 @@ abstract contract Hashing_TestInit is CommonTest {
 /// @notice Tests the `hashDepositTransaction` function of the `Hashing` library.
 contract Hashing_hashDepositTransaction_Test is CommonTest {
     /// @notice Tests that hashDepositTransaction returns the correct hash in a simple case.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testDiff_hashDepositTransaction_succeeds(
         address _from,
         address _to,
@@ -121,6 +122,7 @@ contract Hashing_hashDepositSource_Test is CommonTest {
 /// @notice Tests the `hashCrossDomainMessage` function of the `Hashing` library.
 contract Hashing_hashCrossDomainMessage_Test is CommonTest {
     /// @notice Tests that hashCrossDomainMessage returns the correct hash in a simple case.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testDiff_hashCrossDomainMessage_succeeds(
         uint240 _nonce,
         uint16 _version,
@@ -158,6 +160,7 @@ contract Hashing_hashCrossDomainMessage_Test is CommonTest {
 /// @notice Tests the `hashWithdrawal` function of the `Hashing` library.
 contract Hashing_hashWithdrawal_Test is CommonTest {
     /// @notice Tests that hashWithdrawal returns the correct hash in a simple case.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testDiff_hashWithdrawal_succeeds(
         uint256 _nonce,
         address _sender,
@@ -179,6 +182,7 @@ contract Hashing_hashWithdrawal_Test is CommonTest {
 /// @notice Tests the `hashOutputRootProof` function of the `Hashing` library.
 contract Hashing_hashOutputRootProof_Test is CommonTest {
     /// @notice Tests that hashOutputRootProof returns the correct hash in a simple case.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testDiff_hashOutputRootProof_succeeds(
         bytes32 _stateRoot,
         bytes32 _messagePasserStorageRoot,
@@ -236,6 +240,7 @@ contract Hashing_hashSuperRootProof_Test is Hashing_TestInit {
     /// @param _timestamp The timestamp of the super root proof.
     /// @param _length The number of output roots in the super root proof.
     /// @param _seed The seed used to generate the output roots.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testDiff_hashSuperRootProof_succeeds(uint64 _timestamp, uint256 _length, uint256 _seed) external {
         Types.SuperRootProof memory proof = _superRootProof(_timestamp, _length, _seed);
 

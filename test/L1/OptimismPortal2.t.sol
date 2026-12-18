@@ -12,7 +12,7 @@ import { DisputeGameFactory_TestInit } from "test/L1/proofs/DisputeGameFactory.t
 import { MockVerifier } from "test/mocks/MockVerifier.sol";
 
 // Scripts
-import { ForgeArtifacts, StorageSlot } from "scripts/libraries/ForgeArtifacts.sol";
+import { ForgeArtifacts } from "scripts/libraries/ForgeArtifacts.sol";
 
 // Libraries
 import { Types } from "src/libraries/Types.sol";
@@ -272,6 +272,13 @@ contract OptimismPortal2_Constructor_Test is OptimismPortal2_TestInit {
 /// @title OptimismPortal2_Initialize_Test
 /// @notice Test contract for OptimismPortal2 `initialize` function.
 contract OptimismPortal2_Initialize_Test is OptimismPortal2_TestInit {
+    bytes32 internal initializedSlot;
+
+    function setUp() public override {
+        super.setUp();
+        initializedSlot = bytes32(ForgeArtifacts.getSlot("OptimismPortal2", "_initialized").slot);
+    }
+
     /// @notice Tests that the initializer sets the correct values.
     function test_initialize_succeeds() public view {
         assertEq(address(optimismPortal2.anchorStateRegistry()), address(anchorStateRegistry));
@@ -296,11 +303,8 @@ contract OptimismPortal2_Initialize_Test is OptimismPortal2_TestInit {
     ///         initialization but confirms that the initValue is not incremented incorrectly if
     ///         an upgrade function is not present.
     function test_initialize_correctInitializerValue_succeeds() public view {
-        // Get the slot for _initialized.
-        StorageSlot memory slot = ForgeArtifacts.getSlot("OptimismPortal2", "_initialized");
-
         // Get the initializer value.
-        bytes32 slotVal = vm.load(address(optimismPortal2), bytes32(slot.slot));
+        bytes32 slotVal = vm.load(address(optimismPortal2), initializedSlot);
         uint8 val = uint8(uint256(slotVal) & 0xFF);
 
         // Assert that the initializer value matches the expected value.
@@ -313,11 +317,8 @@ contract OptimismPortal2_Initialize_Test is OptimismPortal2_TestInit {
         // Prank as the not ProxyAdmin or ProxyAdmin owner.
         vm.assume(_sender != address(proxyAdmin) && _sender != proxyAdminOwner);
 
-        // Get the slot for _initialized.
-        StorageSlot memory slot = ForgeArtifacts.getSlot("OptimismPortal2", "_initialized");
-
         // Set the initialized slot to 0.
-        vm.store(address(optimismPortal2), bytes32(slot.slot), bytes32(0));
+        vm.store(address(optimismPortal2), initializedSlot, bytes32(0));
 
         // Expect the revert with `ProxyAdminOwnedBase_NotProxyAdminOrProxyAdminOwner` selector.
         vm.expectRevert(IProxyAdminOwnedBase.ProxyAdminOwnedBase_NotProxyAdminOrProxyAdminOwner.selector);
@@ -1129,6 +1130,7 @@ contract OptimismPortal2_FinalizeWithdrawalTransaction_Test is OptimismPortal2_T
     }
 
     /// @notice Tests that `finalizeWithdrawalTransaction` succeeds.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testDiff_finalizeWithdrawalTransaction_succeeds(
         address _sender,
         address _target,
@@ -1159,6 +1161,7 @@ contract OptimismPortal2_FinalizeWithdrawalTransaction_Test is OptimismPortal2_T
 
     /// @notice Tests that `finalizeWithdrawalTransaction` succeeds even if the respected game type
     ///         is changed.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function test_finalizeWithdrawalTransaction_wasRespectedGameType_succeeds(
         address _sender,
         address _target,
@@ -1681,9 +1684,16 @@ contract OptimismPortal2_Params_Test is CommonTest {
         uint64 gasLimit = systemConfig.gasLimit();
 
         // Bound resource config
-        _systemTxMaxGas = uint32(bound(_systemTxMaxGas, 0, gasLimit - 21000));
-        _maxResourceLimit = uint32(bound(_maxResourceLimit, 21000, MAX_GAS_LIMIT / 8));
-        _maxResourceLimit = uint32(bound(_maxResourceLimit, 21000, gasLimit - _systemTxMaxGas));
+        _elasticityMultiplier = uint8(bound(_elasticityMultiplier, 1, type(uint8).max));
+        _systemTxMaxGas = uint32(bound(_systemTxMaxGas, 0, gasLimit - 21000 - (_elasticityMultiplier - 1)));
+        {
+            uint32 maxLimit = uint32(
+                MAX_GAS_LIMIT / 8 < gasLimit - _systemTxMaxGas ? MAX_GAS_LIMIT / 8 : gasLimit - _systemTxMaxGas
+            );
+            uint32 minMultiple = uint32((21000 + uint256(_elasticityMultiplier) - 1) / _elasticityMultiplier);
+            _maxResourceLimit =
+                uint32(bound(_maxResourceLimit, minMultiple, maxLimit / _elasticityMultiplier)) * _elasticityMultiplier;
+        }
         _maximumBaseFee = uint128(bound(_maximumBaseFee, 1, type(uint128).max));
         _minimumBaseFee = uint32(bound(_minimumBaseFee, 0, _maximumBaseFee - 1));
         _gasLimit = uint64(bound(_gasLimit, 21000, _maxResourceLimit));
@@ -1692,7 +1702,6 @@ contract OptimismPortal2_Params_Test is CommonTest {
         _prevBoughtGas = uint64(bound(_prevBoughtGas, 0, _maxResourceLimit - _gasLimit));
         _blockDiff = uint8(bound(_blockDiff, 0, 3));
         _baseFeeMaxChangeDenominator = uint8(bound(_baseFeeMaxChangeDenominator, 2, type(uint8).max));
-        _elasticityMultiplier = uint8(bound(_elasticityMultiplier, 1, type(uint8).max));
 
         // Prevent values that would cause reverts
         vm.assume(uint256(_maxResourceLimit) + uint256(_systemTxMaxGas) <= gasLimit);
@@ -1709,6 +1718,10 @@ contract OptimismPortal2_Params_Test is CommonTest {
         // Here we add a VM assumption to bound the potential increase.
         // Compute the maximum possible increase in base fee.
         uint256 maxPercentIncrease = uint256(_elasticityMultiplier - 1) * 100 / uint256(_baseFeeMaxChangeDenominator);
+        if (maxPercentIncrease > 0) {
+            uint256 maxPrevBaseFee = (MAX_GAS_LIMIT * 80 - 1) / (maxPercentIncrease * _gasLimit);
+            _prevBaseFee = uint128(bound(_prevBaseFee, 0, maxPrevBaseFee < 3 gwei ? maxPrevBaseFee : 3 gwei));
+        }
 
         // Assume that we have enough gas to burn.
         // Compute the maximum amount of gas we'd need to burn.
