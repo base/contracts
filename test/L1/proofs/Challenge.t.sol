@@ -148,6 +148,41 @@ contract ChallengeTest is BaseTest {
         _resolveAfterSlowDelayAndClaim(gameA, GameStatus.CHALLENGER_WINS, ZK_PROVER);
     }
 
+    function test_resolve_dualNullificationAfterChallenge_clearsChallenge_succeeds() public {
+        AggregateVerifier gameA = _createGame(
+            TEE_PROVER,
+            "tee-challenge-dual-null",
+            "tee-proof-dual-null",
+            AggregateVerifier.ProofType.TEE,
+            address(anchorStateRegistry)
+        );
+        _challengeWithZk(gameA, "zk-challenge-dual-null");
+        _assertChallengeRecorded(gameA);
+
+        vm.warp(block.timestamp + gameA.SLOW_FINALIZATION_DELAY());
+        assertTrue(gameA.gameOver());
+
+        AggregateVerifier gameB = _createGame(
+            TEE_PROVER, "dual-null-b", "tee-init-dual-b", AggregateVerifier.ProofType.TEE, address(gameA)
+        );
+        _provideProof(gameB, ZK_PROVER, _proofOfType(AggregateVerifier.ProofType.ZK));
+        _nullify(gameB, AggregateVerifier.ProofType.TEE, "tee-nullify-dual-b");
+        _nullify(gameB, AggregateVerifier.ProofType.ZK, "zk-nullify-dual-b");
+        assertTrue(teeVerifier.nullified());
+        assertTrue(zkVerifier.nullified());
+
+        _resolveAndAssertStatus(gameA, GameStatus.IN_PROGRESS);
+        assertEq(uint8(gameA.status()), uint8(GameStatus.IN_PROGRESS));
+        assertEq(gameA.proofCount(), 0);
+        assertEq(gameA.teeProver(), address(0));
+        assertEq(gameA.zkProver(), address(0));
+        assertEq(gameA.counteredByIntermediateRootIndexPlusOne(), 0);
+        assertEq(gameA.expectedResolution().raw(), type(uint64).max);
+
+        vm.expectRevert(AggregateVerifier.GameNotOver.selector);
+        gameA.resolve();
+    }
+
     function _createGame(
         address prover,
         bytes memory claimSalt,

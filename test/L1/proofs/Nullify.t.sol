@@ -132,6 +132,36 @@ contract NullifyTest is BaseTest {
         _assertStatus(gameA, GameStatus.DEFENDER_WINS);
     }
 
+    function test_resolve_dualNullification_refutesBothInOneCall_succeeds() public {
+        AggregateVerifier gameA = _createGame(
+            TEE_PROVER, "dual-both-a", "tee-dual-both-a", AggregateVerifier.ProofType.TEE, address(anchorStateRegistry)
+        );
+        _provideProof(gameA, ZK_PROVER, _generateProof("zk-dual-both-a", AggregateVerifier.ProofType.ZK));
+        assertEq(gameA.proofCount(), 2);
+
+        vm.warp(block.timestamp + gameA.FAST_FINALIZATION_DELAY());
+        assertTrue(gameA.gameOver());
+
+        AggregateVerifier gameB = _createGame(
+            TEE_PROVER, "dual-both-b", "tee-dual-both-b", AggregateVerifier.ProofType.TEE, address(gameA)
+        );
+        _provideProof(gameB, ZK_PROVER, _generateProof("zk-dual-both-b", AggregateVerifier.ProofType.ZK));
+        _nullify(gameB, "tee-nullify-both", AggregateVerifier.ProofType.TEE, "tee-nullify-claim");
+        _nullify(gameB, "zk-nullify-both", AggregateVerifier.ProofType.ZK, "zk-nullify-claim");
+        assertTrue(teeVerifier.nullified());
+        assertTrue(zkVerifier.nullified());
+
+        assertEq(uint8(gameA.resolve()), uint8(GameStatus.IN_PROGRESS));
+        _assertStatus(gameA, GameStatus.IN_PROGRESS);
+        assertEq(gameA.proofCount(), 0);
+        assertEq(gameA.teeProver(), address(0));
+        assertEq(gameA.zkProver(), address(0));
+        assertEq(gameA.expectedResolution().raw(), type(uint64).max);
+
+        vm.expectRevert(AggregateVerifier.GameNotOver.selector);
+        gameA.resolve();
+    }
+
     function _createGame(
         address prover,
         bytes memory claimSalt,
