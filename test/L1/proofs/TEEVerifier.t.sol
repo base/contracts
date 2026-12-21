@@ -8,6 +8,7 @@ import { Proxy } from "src/universal/Proxy.sol";
 import { IAnchorStateRegistry } from "interfaces/L1/proofs/IAnchorStateRegistry.sol";
 import { IDisputeGameFactory } from "interfaces/L1/proofs/IDisputeGameFactory.sol";
 import { INitroValidator } from "interfaces/L1/proofs/tee/INitroValidator.sol";
+import { ISemver } from "interfaces/universal/ISemver.sol";
 import { GameType } from "src/libraries/bridge/Types.sol";
 
 import { IDisputeGame } from "interfaces/L1/proofs/IDisputeGame.sol";
@@ -16,6 +17,7 @@ import { DevTEEProverRegistry } from "test/mocks/MockDevTEEProverRegistry.sol";
 import { MockNitroValidator } from "test/mocks/MockNitroValidator.sol";
 import { TEEProverRegistry } from "src/L1/proofs/tee/TEEProverRegistry.sol";
 import { TEEVerifier } from "src/L1/proofs/tee/TEEVerifier.sol";
+import { Verifier } from "src/L1/proofs/Verifier.sol";
 
 contract MockAggregateVerifierForVerifier {
     bytes32 public immutable TEE_IMAGE_HASH;
@@ -133,9 +135,20 @@ contract TEEVerifierTest is Test {
         verifier.verify(proofBytes, IMAGE_ID, TEST_JOURNAL);
     }
 
+    function test_constructor_zeroTeeProverRegistry_reverts() public {
+        IAnchorStateRegistry anchorStateRegistry = verifier.ANCHOR_STATE_REGISTRY();
+        vm.expectRevert(Verifier.ZeroAddress.selector);
+        new TEEVerifier(TEEProverRegistry(address(0)), anchorStateRegistry);
+    }
+
+    function test_constructor_zeroAnchorStateRegistry_reverts() public {
+        vm.expectRevert(Verifier.ZeroAddress.selector);
+        new TEEVerifier(TEEProverRegistry(address(teeProverRegistry)), IAnchorStateRegistry(address(0)));
+    }
+
     function testConstants() public view {
         assertEq(address(verifier.TEE_PROVER_REGISTRY()), address(teeProverRegistry));
-        assertEq(verifier.version(), "0.2.1");
+        assertEq(ISemver(verifier).version(), "0.2.1");
     }
 
     function _proofFor(address proposer, uint256 privateKey, bytes32 journal) internal pure returns (bytes memory) {

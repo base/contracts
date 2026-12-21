@@ -6,6 +6,7 @@ import { Test } from "lib/forge-std/src/Test.sol";
 import { IAnchorStateRegistry } from "interfaces/L1/proofs/IAnchorStateRegistry.sol";
 import { IDisputeGame } from "interfaces/L1/proofs/IDisputeGame.sol";
 import { ISP1Verifier } from "interfaces/L1/proofs/zk/ISP1Verifier.sol";
+import { ISemver } from "interfaces/universal/ISemver.sol";
 import { Verifier } from "src/L1/proofs/Verifier.sol";
 import { ZKVerifier } from "src/L1/proofs/zk/ZKVerifier.sol";
 
@@ -36,11 +37,21 @@ contract ZKVerifier_Constructor_Test is ZKVerifier_TestInit {
         assertEq(address(verifier.ANCHOR_STATE_REGISTRY()), address(registry));
         assertFalse(verifier.nullified());
     }
+
+    function test_constructor_zeroSp1Verifier_reverts() public {
+        vm.expectRevert(Verifier.ZeroAddress.selector);
+        new ZKVerifier(ISP1Verifier(address(0)), registry);
+    }
+
+    function test_constructor_zeroAnchorStateRegistry_reverts() public {
+        vm.expectRevert(Verifier.ZeroAddress.selector);
+        new ZKVerifier(sp1Verifier, IAnchorStateRegistry(address(0)));
+    }
 }
 
 contract ZKVerifier_Version_Test is ZKVerifier_TestInit {
     function test_version_returnsSemver_succeeds() public view {
-        assertEq(verifier.version(), "0.1.0");
+        assertEq(ISemver(verifier).version(), "0.1.1");
     }
 }
 
