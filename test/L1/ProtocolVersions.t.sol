@@ -33,7 +33,6 @@ abstract contract ProtocolVersions_TestInit is CommonTest {
 
     function setUp() public virtual override {
         super.setUp();
-        skipIfForkTest("ProtocolVersions_TestInit: cannot test on forked network");
         _owner = proxyAdminOwner;
     }
 

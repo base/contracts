@@ -207,23 +207,19 @@ contract Initializer_Test is CommonTest {
             })
         );
 
-        // ProtocolVersions is deployed by the standard deployment script but is absent on older
-        // forked chains, so only track it when the proxy is present.
-        if (address(protocolVersions) != address(0)) {
-            initCalldata = abi.encodeCall(protocolVersions.initialize, (address(0), new uint64[](0), 0));
-            contracts.push(
-                InitializeableContract({
-                    name: "ProtocolVersionsImpl",
-                    target: EIP1967Helper.getImplementation(address(protocolVersions)),
-                    initCalldata: initCalldata
-                })
-            );
-            contracts.push(
-                InitializeableContract({
-                    name: "ProtocolVersionsProxy", target: address(protocolVersions), initCalldata: initCalldata
-                })
-            );
-        }
+        initCalldata = abi.encodeCall(protocolVersions.initialize, (address(0), new uint64[](0), 0));
+        contracts.push(
+            InitializeableContract({
+                name: "ProtocolVersionsImpl",
+                target: EIP1967Helper.getImplementation(address(protocolVersions)),
+                initCalldata: initCalldata
+            })
+        );
+        contracts.push(
+            InitializeableContract({
+                name: "ProtocolVersionsProxy", target: address(protocolVersions), initCalldata: initCalldata
+            })
+        );
 
         // AggregateVerifier uses a custom `bool initialized` instead of OpenZeppelin's `_initialized`
         // uint8, so it cannot be tested by this framework. It is excluded below.
@@ -263,10 +259,6 @@ contract Initializer_Test is CommonTest {
         excludes[j++] = "src/L1/BalanceTracker.sol";
         // AggregateVerifier uses a custom `bool initialized` instead of OpenZeppelin's `_initialized` uint8.
         excludes[j++] = "src/L1/proofs/AggregateVerifier.sol";
-        // ProtocolVersions is not deployed on older forked chains.
-        if (address(protocolVersions) == address(0)) {
-            excludes[j++] = "src/L1/ProtocolVersions.sol";
-        }
         // TEEProverRegistry is only deployed when multiproof is enabled.
         if (address(teeProverRegistry) == address(0)) {
             excludes[j++] = "src/L1/proofs/tee/TEEProverRegistry.sol";

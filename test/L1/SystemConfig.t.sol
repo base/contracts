@@ -132,12 +132,6 @@ contract SystemConfig_Constructor_Test is SystemConfig_TestInit {
 /// @title SystemConfig_Initialize_Test
 /// @notice Test contract for SystemConfig `initialize` function.
 contract SystemConfig_Initialize_Test is SystemConfig_TestInit {
-    /// @notice Skips the test if it's running on a forked network.
-    function setUp() public override {
-        super.setUp();
-        skipIfForkTest("SystemConfig_Initialize_Test: cannot test initialization on forked network");
-    }
-
     /// @notice Tests that initialization sets the correct values.
     function test_initialize_succeeds() external view {
         assertEq(systemConfig.owner(), owner);
@@ -438,13 +432,6 @@ contract SystemConfig_SetEIP1559Params_Test is SystemConfig_TestInit {
 /// @title SystemConfig_SetResourceConfig_Test
 /// @notice Test contract for SystemConfig `setResourceConfig` function.
 contract SystemConfig_SetResourceConfig_Test is SystemConfig_TestInit {
-    function setUp() public virtual override {
-        super.setUp();
-        skipIfOpsRepoTest(
-            "SystemConfig_Init_ResourceConfig: cannot test initialization on superchain ops repo upgrade tests"
-        );
-    }
-
     /// @notice Tests that `setResourceConfig` reverts if the min base fee
     ///      is greater than the maximum allowed base fee.
     function test_setResourceConfig_badMinMax_reverts() external {
@@ -705,8 +692,6 @@ contract SystemConfig_Guardian_Test is SystemConfig_TestInit {
     /// @notice Tests that `guardian()` returns the configured guardian address.
     function test_guardian_succeeds() external view {
         assertEq(systemConfig.guardian(), systemConfig.GUARDIAN());
-
-        returnIfForkTest("SystemConfig_Guardian_Test: guardian does not match local.json on forked networks");
         assertEq(systemConfig.guardian(), deploy.cfg().guardian());
     }
 }
@@ -717,10 +702,6 @@ contract SystemConfig_IncidentResponder_Test is SystemConfig_TestInit {
     /// @notice Tests that `incidentResponder()` returns the configured incident responder.
     function test_incidentResponder_succeeds() external view {
         assertEq(systemConfig.incidentResponder(), systemConfig.INCIDENT_RESPONDER());
-
-        returnIfForkTest(
-            "SystemConfig_IncidentResponder_Test: incident responder does not match local.json on forked networks"
-        );
         assertEq(systemConfig.incidentResponder(), deploy.cfg().incidentResponder());
     }
 }
