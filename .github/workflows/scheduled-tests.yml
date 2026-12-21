@@ -1,0 +1,127 @@
+name: Scheduled Tests
+
+on:
+  schedule:
+    # Run daily at 06:00 UTC.
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/scheduled-tests.yml'
+      - '.github/actions/setup-toolchain/**'
+      - 'foundry.toml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  FOUNDRY_PROFILE: ciheavy
+
+jobs:
+  test:
+    name: ciheavy (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: invariants
+            match_path: 'test/invariants/**'
+            no_match_path: ''
+          - suite: portal
+            match_path: 'test/L1/OptimismPortal2.t.sol'
+            no_match_path: ''
+          - suite: l1-other
+            match_path: 'test/L1/**'
+            no_match_path: 'test/L1/OptimismPortal2.t.sol'
+          - suite: other
+            match_path: ''
+            no_match_path: 'test/{invariants,L1}/**'
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-toolchain
+
+      - name: Run Forge build
+        run: just forge-build
+
+      - name: Build go-ffi
+        run: just build-go-ffi
+
+      - name: Run Forge tests (${{ matrix.suite }})
+        env:
+          MATCH_PATH: ${{ matrix.match_path }}
+          NO_MATCH_PATH: ${{ matrix.no_match_path }}
+        run: |
+          args=()
+          if [ -n "$MATCH_PATH" ]; then
+            args+=(--match-path "$MATCH_PATH")
+          fi
+          if [ -n "$NO_MATCH_PATH" ]; then
+            args+=(--no-match-path "$NO_MATCH_PATH")
+          fi
+          forge test "${args[@]}"
+
+  notify-on-failure:
+    name: Open or update failure issue
+    needs: test
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+
+      - name: Create or comment on failure issue
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const title = 'Nightly ciheavy test suite failed';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              `The scheduled \`ciheavy\` test run failed on \`${context.ref}\` (\`${context.sha}\`).`,
+              '',
+              `Workflow run: ${runUrl}`,
+            ].join('\n');
+
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              creator: 'github-actions[bot]',
+              per_page: 100,
+            });
+            const existing = issues.find((issue) => issue.title === title && !issue.pull_request);
+
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: ['type: bug'],
+              });
+            }

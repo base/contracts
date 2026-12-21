@@ -320,6 +320,7 @@ contract MerkleTrie_Get_Test is MerkleTrie_TestInit {
     }
 
     /// @notice The `bytes4` parameter is to enable parallel fuzz runs; it is ignored.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testFuzz_get_validProofs_succeeds(bytes4) external {
         // Generate a test case with a valid proof of inclusion for the k/v pair in the trie.
         (bytes32 root, bytes memory key, bytes memory val, bytes[] memory proof) = ffi.getMerkleTrieFuzzCase("valid");
@@ -329,6 +330,7 @@ contract MerkleTrie_Get_Test is MerkleTrie_TestInit {
     }
 
     /// @notice The `bytes4` parameter is to enable parallel fuzz runs; it is ignored.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testFuzz_get_invalidRoot_reverts(bytes4) external {
         // Get a random test case with a valid trie / proof
         (bytes32 root, bytes memory key,, bytes[] memory proof) = ffi.getMerkleTrieFuzzCase("valid");
@@ -339,6 +341,7 @@ contract MerkleTrie_Get_Test is MerkleTrie_TestInit {
     }
 
     /// @notice The `bytes4` parameter is to enable parallel fuzz runs; it is ignored.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testFuzz_get_extraProofElements_reverts(bytes4) external {
         // Generate an invalid test case with an extra proof element attached to an otherwise
         // valid proof of inclusion for the passed k/v.
@@ -349,6 +352,7 @@ contract MerkleTrie_Get_Test is MerkleTrie_TestInit {
     }
 
     /// @notice The `bytes4` parameter is to enable parallel fuzz runs; it is ignored.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testFuzz_get_invalidLargeInternalHash_reverts(bytes4) external {
         // Generate an invalid test case where a long proof element is incorrect for the root.
         (bytes32 root, bytes memory key,, bytes[] memory proof) =
@@ -359,6 +363,7 @@ contract MerkleTrie_Get_Test is MerkleTrie_TestInit {
     }
 
     /// @notice The `bytes4` parameter is to enable parallel fuzz runs; it is ignored.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testFuzz_get_invalidInternalNodeHash_reverts(bytes4) external {
         // Generate an invalid test case where a small proof element is incorrect for the root.
         (bytes32 root, bytes memory key,, bytes[] memory proof) =
@@ -369,6 +374,7 @@ contract MerkleTrie_Get_Test is MerkleTrie_TestInit {
     }
 
     /// @notice The `bytes4` parameter is to enable parallel fuzz runs; it is ignored.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testFuzz_get_corruptedProof_reverts(bytes4) external {
         // Generate an invalid test case where the proof is malformed.
         (bytes32 root, bytes memory key,, bytes[] memory proof) = ffi.getMerkleTrieFuzzCase("corrupted_proof");
@@ -378,6 +384,7 @@ contract MerkleTrie_Get_Test is MerkleTrie_TestInit {
     }
 
     /// @notice The `bytes4` parameter is to enable parallel fuzz runs; it is ignored.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testFuzz_get_invalidDataRemainder_reverts(bytes4) external {
         // Generate an invalid test case where a random element of the proof has more bytes than the
         // length designates within the RLP list encoding.
@@ -388,6 +395,7 @@ contract MerkleTrie_Get_Test is MerkleTrie_TestInit {
     }
 
     /// @notice The `bytes4` parameter is to enable parallel fuzz runs; it is ignored.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testFuzz_get_prefixedValidKey_reverts(bytes4) external {
         // Get a random test case with a valid trie / proof and a valid key that is prefixed
         // with random bytes
@@ -398,6 +406,7 @@ contract MerkleTrie_Get_Test is MerkleTrie_TestInit {
     }
 
     /// @notice The `bytes4` parameter is to enable parallel fuzz runs; it is ignored.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testFuzz_get_emptyKey_reverts(bytes4) external {
         // Get a random test case with a valid trie / proof and an empty key
         (bytes32 root, bytes memory key,, bytes[] memory proof) = ffi.getMerkleTrieFuzzCase("empty_key");
@@ -407,6 +416,7 @@ contract MerkleTrie_Get_Test is MerkleTrie_TestInit {
     }
 
     /// @notice The `bytes4` parameter is to enable parallel fuzz runs; it is ignored.
+    /// forge-config: ciheavy.fuzz.runs = 512
     function testFuzz_get_partialProof_reverts(bytes4) external {
         // Get a random test case with a valid trie / partially correct proof
         (bytes32 root, bytes memory key,, bytes[] memory proof) = ffi.getMerkleTrieFuzzCase("partial_proof");

@@ -6,7 +6,7 @@
 # byte-identical tooling.
 #
 # When bumping any version here, also update the matching pin in
-# `.github/workflows/test.yml` (or anywhere else CI installs the same tool) so
+# `.github/actions/setup-toolchain/action.yml` (or anywhere else CI installs the same tool) so
 # that local and CI runs stay aligned.
 
 [tools]
