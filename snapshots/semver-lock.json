@@ -24,8 +24,8 @@
     "sourceCodeHash": "0x8e8a236592050a2719e2e1ba657ebec781bb2e9d63b1f1b16d3dc12a6ae27306"
   },
   "src/L1/proofs/AggregateVerifier.sol:AggregateVerifier": {
-    "initCodeHash": "0x91a51808e37fa282a974cb5028e0ba517e04c903ce594b393cfda9dcc5408188",
-    "sourceCodeHash": "0x929295f7a4687b9f6f116d85d7b5d7613d6398e2b008301368b3cb1dbe6056eb"
+    "initCodeHash": "0x0b5f59b9341b97ca8baba04667f74eba4b36626c5bbed2a044cfdf8a7b028978",
+    "sourceCodeHash": "0x81e35e51e38eaad7c28d7ba66d0f626e11be7c7b3324183de9a2a7483179d9b7"
   },
   "src/L1/proofs/AnchorStateRegistry.sol:AnchorStateRegistry": {
     "initCodeHash": "0xedf834940e0e600739722d1548955d6888e85144d165ad738353e136da000190",

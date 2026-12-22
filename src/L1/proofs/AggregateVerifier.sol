@@ -933,17 +933,18 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         expectedResolution = Timestamp.wrap(uint64(block.timestamp) + delay);
     }
 
-    /// @notice Updates the proof count and returns true if a proof was nullified.
+    /// @notice Updates the proof count and returns true if any proof was nullified.
     function _updateProofCount() internal returns (bool) {
+        bool refuted;
         if (proofTypeToProver[ProofType.TEE] != address(0) && TEE_VERIFIER.nullified()) {
             _proofRefutedUpdate(ProofType.TEE);
-            return true;
+            refuted = true;
         }
         if (proofTypeToProver[ProofType.ZK] != address(0) && ZK_VERIFIER.nullified()) {
             _proofRefutedUpdate(ProofType.ZK);
-            return true;
+            refuted = true;
         }
-        return false;
+        return refuted;
     }
 
     function _getDelay() internal view returns (uint64) {
@@ -1167,9 +1168,9 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     }
 
     /// @notice Semantic version.
-    /// @custom:semver 0.3.0
+    /// @custom:semver 0.3.1
     function version() public pure virtual returns (string memory) {
-        return "0.3.0";
+        return "0.3.1";
     }
 
     /// @notice Derives an L2 block timestamp: the slow cadence before the speedup, whole-second groups after it.
