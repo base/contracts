@@ -683,6 +683,69 @@ contract AggregateVerifierTest is BaseTest {
         assertEq(address(recipient).balance, INIT_BOND);
     }
 
+    function test_initialize_shortProof_reverts() public {
+        Claim rootClaim = _advanceL2BlockAndClaim();
+        uint256[5] memory lengths = [uint256(0), 1, 32, 64, 65];
+        for (uint256 i; i < lengths.length; i++) {
+            bytes memory shortProof = new bytes(lengths[i]);
+            _expectCreateGameRevertsForTeeProof(
+                rootClaim, shortProof, abi.encodeWithSelector(AggregateVerifier.InvalidProof.selector)
+            );
+        }
+    }
+
+    function test_initialize_invalidProofType_reverts() public {
+        Claim rootClaim = _advanceL2BlockAndClaim();
+        uint8[2] memory invalidTypes = [uint8(2), type(uint8).max];
+        for (uint256 i; i < invalidTypes.length; i++) {
+            bytes memory proof = new bytes(66);
+            proof[0] = bytes1(invalidTypes[i]);
+            _expectCreateGameRevertsForTeeProof(
+                rootClaim, proof, abi.encodeWithSelector(AggregateVerifier.InvalidProofType.selector)
+            );
+        }
+    }
+
+    function test_shortProofBytes_reverts() public {
+        Claim rootClaim = _advanceL2BlockAndClaim();
+        bytes memory teeProof = _generateProof("short-proof-check", AggregateVerifier.ProofType.TEE);
+        AggregateVerifier game = _createAggregateVerifierGame(
+            TEE_PROVER, rootClaim, currentL2BlockNumber, address(anchorStateRegistry), teeProof
+        );
+
+        bytes[3] memory shortProofs = [bytes(""), bytes(hex"00"), bytes(hex"01")];
+        for (uint256 i; i < shortProofs.length; i++) {
+            vm.expectRevert(AggregateVerifier.InvalidProof.selector);
+            game.verifyProposalProof(shortProofs[i]);
+
+            vm.expectRevert(AggregateVerifier.InvalidProof.selector);
+            game.challenge(shortProofs[i], 0, keccak256("counter"));
+
+            vm.expectRevert(AggregateVerifier.InvalidProof.selector);
+            game.nullify(shortProofs[i], 0, keccak256("counter"));
+        }
+    }
+
+    function test_invalidProofType_reverts() public {
+        Claim rootClaim = _advanceL2BlockAndClaim();
+        bytes memory teeProof = _generateProof("invalid-proof-type-check", AggregateVerifier.ProofType.TEE);
+        AggregateVerifier game = _createAggregateVerifierGame(
+            TEE_PROVER, rootClaim, currentL2BlockNumber, address(anchorStateRegistry), teeProof
+        );
+
+        bytes[2] memory invalidProofs = [bytes(hex"0200"), bytes(hex"ff00")];
+        for (uint256 i; i < invalidProofs.length; i++) {
+            vm.expectRevert(AggregateVerifier.InvalidProofType.selector);
+            game.verifyProposalProof(invalidProofs[i]);
+
+            vm.expectRevert(AggregateVerifier.InvalidProofType.selector);
+            game.challenge(invalidProofs[i], 0, keccak256("counter"));
+
+            vm.expectRevert(AggregateVerifier.InvalidProofType.selector);
+            game.nullify(invalidProofs[i], 0, keccak256("counter"));
+        }
+    }
+
     function _advanceL2BlockAndClaim() private returns (Claim rootClaim) {
         currentL2BlockNumber += SLOW_BLOCK_INTERVAL;
         return Claim.wrap(keccak256(abi.encode(currentL2BlockNumber)));

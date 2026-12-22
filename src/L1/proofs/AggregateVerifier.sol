@@ -98,6 +98,13 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
 
     /// @notice The number of whole fast-cadence L2 blocks produced per second.
     uint256 private constant FAST_BLOCKS_PER_SECOND = 5;
+
+    /// @notice Minimum byte length of an initialization proof:
+    ///         uint8 proofType (1) || bytes32 l1OriginHash (32) || uint256 l1OriginNumber (32) || payload (>=1).
+    uint256 private constant MIN_INIT_PROOF_LENGTH = 66;
+
+    /// @notice Minimum byte length of a non-init proof: uint8 proofType (1) || payload (>=1).
+    uint256 private constant MIN_PROOF_LENGTH = 2;
     ////////////////////////////////////////////////////////////////
     //                         Immutables                         //
     ////////////////////////////////////////////////////////////////
@@ -480,7 +487,8 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         expectedResolution = Timestamp.wrap(type(uint64).max);
 
         // Verify the proof.
-        ProofType proofType = ProofType(uint8(proof[0]));
+        if (proof.length < MIN_INIT_PROOF_LENGTH) revert InvalidProof();
+        ProofType proofType = _decodeProofType(proof[0]);
 
         bytes32 l1OriginHash = bytes32(proof[1:33]);
         uint256 l1OriginNumber = uint256(bytes32(proof[33:65]));
@@ -519,7 +527,8 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         // The game must not be over.
         if (gameOver()) revert GameOver();
 
-        ProofType proofType = ProofType(uint8(proofBytes[0]));
+        if (proofBytes.length < MIN_PROOF_LENGTH) revert InvalidProof();
+        ProofType proofType = _decodeProofType(proofBytes[0]);
         if (proofTypeToProver[proofType] != address(0)) revert AlreadyProven(proofType);
 
         _verifyProof(
@@ -600,8 +609,8 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         if (proofTypeToProver[ProofType.ZK] != address(0)) revert AlreadyProven(ProofType.ZK);
 
         // Can only challenge with a ZK proof.
-        ProofType proofType = ProofType(uint8(proofBytes[0]));
-        if (proofType != ProofType.ZK) revert InvalidProofType();
+        if (proofBytes.length < MIN_PROOF_LENGTH) revert InvalidProof();
+        if (proofBytes[0] != bytes1(uint8(ProofType.ZK))) revert InvalidProofType();
 
         _checkIntermediateRoot(intermediateRootIndex, intermediateRootToProve);
 
@@ -610,7 +619,7 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
 
         _verifyProof(
             proofBytes[1:],
-            proofType,
+            ProofType.ZK,
             msg.sender,
             l1Head().raw(),
             startingRoot,
@@ -621,7 +630,7 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         );
 
         // This allows a ZK nullification to be performed.
-        proofTypeToProver[proofType] = msg.sender;
+        proofTypeToProver[ProofType.ZK] = msg.sender;
 
         // This is only in case the ZK proof is nullified, which would lower the proof count.
         // If the ZK is nullified, we allow the remaining TEE proof to resolve.
@@ -655,7 +664,8 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         // Can only nullify if the game is still in progress.
         if (status != GameStatus.IN_PROGRESS) revert ClaimAlreadyResolved();
 
-        ProofType proofType = ProofType(uint8(proofBytes[0]));
+        if (proofBytes.length < MIN_PROOF_LENGTH) revert InvalidProof();
+        ProofType proofType = _decodeProofType(proofBytes[0]);
         if (proofTypeToProver[proofType] == address(0)) revert MissingProof(proofType);
 
         // If this game has been challenged, can only nullify the challenged intermediate root and only with ZK.
@@ -971,8 +981,6 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         internal
         view
     {
-        if (proofBytes.length < 1) revert InvalidProof();
-
         if (proofType == ProofType.TEE) {
             _verifyTeeProof(
                 proofBytes,
@@ -1261,5 +1269,13 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         // casting to 'uint64' is safe because blocksSinceGenesis <= maxBlocks bounds the product to uint64.
         // forge-lint: disable-next-line(unsafe-typecast)
         return L2_GENESIS_TIMESTAMP + uint64(blocksSinceGenesis * uint256(L2_BLOCK_TIME));
+    }
+
+    /// @notice Decodes a leading proof-type byte, reverting with `InvalidProofType` instead of
+    ///         panicking on out-of-range enum values.
+    function _decodeProofType(bytes1 rawProofType) private pure returns (ProofType) {
+        uint8 proofType = uint8(rawProofType);
+        if (proofType > uint8(type(ProofType).max)) revert InvalidProofType();
+        return ProofType(proofType);
     }
 }
