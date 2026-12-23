@@ -26,14 +26,12 @@ interface ISystemConfig is IProxyAdminOwnedBase {
     }
 
     error ReinitializableBase_ZeroInitVersion();
-    error SystemConfig_InvalidFeatureState();
     error SystemConfig_OnlyGuardian();
     error SystemConfig_OnlyGuardianOrIncidentResponder();
     error SystemConfig_AlreadyPaused();
     error SystemConfig_NotAlreadyPaused();
 
     event ConfigUpdate(uint256 indexed version, UpdateType indexed updateType, bytes data);
-    event FeatureSet(bytes32 indexed feature, bool indexed enabled);
     event Initialized(uint8 version);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
     event Paused();
@@ -117,9 +115,6 @@ interface ISystemConfig is IProxyAdminOwnedBase {
     function expiration() external view returns (uint256);
     function pauseTimestamp() external view returns (uint256);
     function pauseExpiry() external view returns (uint256);
-    function setFeature(bytes32 _feature, bool _enabled) external;
-    function isFeatureEnabled(bytes32) external view returns (bool);
-    function isCustomGasToken() external view returns (bool);
 
     function __constructor__(address _guardian, address _incidentResponder) external;
 }

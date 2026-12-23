@@ -21,7 +21,6 @@ import { IProxyAdminOwnedBase } from "interfaces/L1/IProxyAdminOwnedBase.sol";
 import { Hashing } from "src/libraries/Hashing.sol";
 import { Types } from "src/libraries/Types.sol";
 import { Predeploys } from "src/libraries/Predeploys.sol";
-import { Features } from "src/libraries/Features.sol";
 
 /// @title FeeVault_Uncategorized_Test
 /// @notice Abstract test contract for fee vault testing.
@@ -134,8 +133,6 @@ abstract contract FeeVault_Uncategorized_Test is CommonTest {
 
     /// @notice Tests that `withdraw` successfully initiates a withdrawal to L1.
     function test_withdraw_toL1_succeeds() external {
-        skipIfSysFeatureEnabled(Features.CUSTOM_GAS_TOKEN);
-
         vm.prank(proxyAdminOwner);
         feeVault.setWithdrawalNetwork(Types.WithdrawalNetwork.L1);
 

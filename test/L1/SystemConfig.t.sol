@@ -21,7 +21,6 @@ import { IProxyAdminOwnedBase } from "interfaces/L1/IProxyAdminOwnedBase.sol";
 abstract contract SystemConfig_TestInit is CommonTest {
     event ConfigUpdate(uint256 indexed version, ISystemConfig.UpdateType indexed updateType, bytes data);
 
-    bytes32 public constant EXAMPLE_FEATURE = "EXAMPLE_FEATURE";
     bytes32 internal constant INITIALIZED_SLOT = bytes32(0);
     uint256 internal constant PAUSE_EXPIRY = 7_884_000;
 
@@ -557,135 +556,6 @@ contract SystemConfig_Paused_Test is SystemConfig_TestInit {
     }
 }
 
-/// @title SystemConfig_SetFeature_Test
-/// @notice Test contract for SystemConfig `setFeature` function.
-contract SystemConfig_SetFeature_Test is SystemConfig_TestInit {
-    event FeatureSet(bytes32 indexed feature, bool indexed enabled);
-
-    /// @notice Tests that `setFeature` reverts if the caller is not ProxyAdmin or ProxyAdmin owner.
-    /// @param _sender The address to test.
-    function testFuzz_setFeature_notProxyAdminOrProxyAdminOwner_reverts(address _sender) external {
-        // Ensure sender is not ProxyAdmin or ProxyAdmin owner
-        vm.assume(_sender != address(systemConfig.proxyAdmin()) && _sender != systemConfig.proxyAdminOwner());
-
-        vm.expectRevert(IProxyAdminOwnedBase.ProxyAdminOwnedBase_NotProxyAdminOrProxyAdminOwner.selector);
-        vm.prank(_sender);
-        systemConfig.setFeature(EXAMPLE_FEATURE, true);
-    }
-
-    /// @notice Tests that `setFeature` enables a feature successfully when called by ProxyAdmin.
-    function test_setFeature_enableFeatureByProxyAdmin_succeeds() external {
-        vm.expectEmit(address(systemConfig));
-        emit FeatureSet(EXAMPLE_FEATURE, true);
-
-        vm.prank(address(systemConfig.proxyAdmin()));
-        systemConfig.setFeature(EXAMPLE_FEATURE, true);
-
-        // Verify feature is now enabled
-        assertTrue(systemConfig.isFeatureEnabled(EXAMPLE_FEATURE));
-    }
-
-    /// @notice Tests that `setFeature` disables a feature successfully when called by ProxyAdmin.
-    function test_setFeature_disableFeatureByProxyAdmin_succeeds() external {
-        // First enable the feature
-        vm.prank(address(systemConfig.proxyAdmin()));
-        systemConfig.setFeature(EXAMPLE_FEATURE, true);
-        assertTrue(systemConfig.isFeatureEnabled(EXAMPLE_FEATURE));
-
-        vm.expectEmit(address(systemConfig));
-        emit FeatureSet(EXAMPLE_FEATURE, false);
-
-        vm.prank(address(systemConfig.proxyAdmin()));
-        systemConfig.setFeature(EXAMPLE_FEATURE, false);
-
-        // Verify feature is now disabled
-        assertFalse(systemConfig.isFeatureEnabled(EXAMPLE_FEATURE));
-    }
-
-    /// @notice Tests that `setFeature` enables a feature successfully when called by ProxyAdmin owner.
-    function test_setFeature_enableFeatureByProxyAdminOwner_succeeds() external {
-        vm.expectEmit(address(systemConfig));
-        emit FeatureSet(EXAMPLE_FEATURE, true);
-
-        vm.prank(systemConfig.proxyAdminOwner());
-        systemConfig.setFeature(EXAMPLE_FEATURE, true);
-
-        // Verify feature is now enabled
-        assertTrue(systemConfig.isFeatureEnabled(EXAMPLE_FEATURE));
-    }
-
-    /// @notice Tests that `setFeature` can toggle the same feature multiple times.
-    function test_setFeature_multipleToggles_succeeds() external {
-        address proxyAdmin = address(systemConfig.proxyAdmin());
-
-        // Enable feature
-        vm.prank(proxyAdmin);
-        systemConfig.setFeature(EXAMPLE_FEATURE, true);
-        assertTrue(systemConfig.isFeatureEnabled(EXAMPLE_FEATURE));
-
-        // Disable feature
-        vm.prank(proxyAdmin);
-        systemConfig.setFeature(EXAMPLE_FEATURE, false);
-        assertFalse(systemConfig.isFeatureEnabled(EXAMPLE_FEATURE));
-
-        // Enable again
-        vm.prank(proxyAdmin);
-        systemConfig.setFeature(EXAMPLE_FEATURE, true);
-        assertTrue(systemConfig.isFeatureEnabled(EXAMPLE_FEATURE));
-    }
-
-    /// @notice Tests that `setFeature` reverts when trying to enable a feature that is already
-    ///         enabled.
-    function test_setFeature_alreadyEnabled_reverts() external {
-        vm.prank(address(systemConfig.proxyAdmin()));
-        systemConfig.setFeature(EXAMPLE_FEATURE, true);
-        assertTrue(systemConfig.isFeatureEnabled(EXAMPLE_FEATURE));
-
-        vm.prank(address(systemConfig.proxyAdmin()));
-        vm.expectRevert(ISystemConfig.SystemConfig_InvalidFeatureState.selector);
-        systemConfig.setFeature(EXAMPLE_FEATURE, true);
-    }
-
-    /// @notice Tests that `setFeature` reverts when trying to disable a feature that is already
-    ///         disabled.
-    function test_setFeature_alreadyDisabled_reverts() external {
-        vm.prank(address(systemConfig.proxyAdmin()));
-        vm.expectRevert(ISystemConfig.SystemConfig_InvalidFeatureState.selector);
-        systemConfig.setFeature(EXAMPLE_FEATURE, false);
-    }
-}
-
-/// @title SystemConfig_IsFeatureEnabled_Test
-/// @notice Test contract for SystemConfig `isFeatureEnabled` function.
-contract SystemConfig_IsFeatureEnabled_Test is SystemConfig_TestInit {
-    /// @notice Tests that `isFeatureEnabled` returns false for unset features.
-    /// @param _feature The feature to check.
-    function testFuzz_isFeatureEnabled_unsetFeature_succeeds(bytes32 _feature) external view {
-        assertFalse(systemConfig.isFeatureEnabled(_feature));
-    }
-
-    /// @notice Tests that `isFeatureEnabled` returns correct value after feature is enabled.
-    function test_isFeatureEnabled_afterEnable_succeeds() external {
-        vm.prank(address(systemConfig.proxyAdmin()));
-        systemConfig.setFeature(EXAMPLE_FEATURE, true);
-
-        assertTrue(systemConfig.isFeatureEnabled(EXAMPLE_FEATURE));
-    }
-
-    /// @notice Tests that `isFeatureEnabled` returns correct value after feature is disabled.
-    function test_isFeatureEnabled_afterDisable_succeeds() external {
-        // First enable the feature
-        vm.prank(address(systemConfig.proxyAdmin()));
-        systemConfig.setFeature(EXAMPLE_FEATURE, true);
-        assertTrue(systemConfig.isFeatureEnabled(EXAMPLE_FEATURE));
-
-        // Then disable it
-        vm.prank(address(systemConfig.proxyAdmin()));
-        systemConfig.setFeature(EXAMPLE_FEATURE, false);
-        assertFalse(systemConfig.isFeatureEnabled(EXAMPLE_FEATURE));
-    }
-}
-
 /// @title SystemConfig_Guardian_Test
 /// @notice Test contract for SystemConfig `guardian` function.
 contract SystemConfig_Guardian_Test is SystemConfig_TestInit {
@@ -743,15 +613,6 @@ contract SystemConfig_SetDAFootprintGasScalar_Test is SystemConfig_TestInit {
         vm.prank(systemConfig.owner());
         systemConfig.setDAFootprintGasScalar(newScalar);
         assertEq(systemConfig.daFootprintGasScalar(), newScalar);
-    }
-}
-
-/// @title SystemConfig_IsCustomGasToken_Test
-/// @notice Test contract for SystemConfig `isCustomGasToken` function.
-contract SystemConfig_IsCustomGasToken_Test is SystemConfig_TestInit {
-    /// @notice Tests that `isCustomGasToken` returns the correct value.
-    function test_isCustomGasToken_disabled_succeeds() external view {
-        assertFalse(systemConfig.isCustomGasToken());
     }
 }
 

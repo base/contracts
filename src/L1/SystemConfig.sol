@@ -8,7 +8,6 @@ import { ProxyAdminOwnedBase } from "src/universal/ProxyAdminOwnedBase.sol";
 
 // Libraries
 import { Storage } from "src/libraries/Storage.sol";
-import { Features } from "src/libraries/Features.sol";
 
 // Interfaces
 import { ISemver } from "interfaces/universal/ISemver.sol";
@@ -167,8 +166,10 @@ contract SystemConfig is ProxyAdminOwnedBase, OwnableUpgradeable, Reinitializabl
     /// @notice The minimum base fee, in wei.
     uint64 public minBaseFee;
 
-    /// @notice Bytes32 feature flag name to boolean enabled value.
-    mapping(bytes32 => bool) public isFeatureEnabled;
+    /// @custom:legacy
+    /// @custom:spacer isFeatureEnabled
+    /// @notice Spacer taking up the legacy `isFeatureEnabled` mapping slot.
+    bytes32 private spacer_109_0_32;
 
     /// @notice Timestamp at which the current pause was started.
     uint256 public pauseTimestamp;
@@ -179,11 +180,6 @@ contract SystemConfig is ProxyAdminOwnedBase, OwnableUpgradeable, Reinitializabl
     /// @param data       Encoded update data.
     event ConfigUpdate(uint256 indexed version, UpdateType indexed updateType, bytes data);
 
-    /// @notice Emitted when a feature is set.
-    /// @param feature Feature that was set.
-    /// @param enabled Whether the feature is enabled.
-    event FeatureSet(bytes32 indexed feature, bool indexed enabled);
-
     /// @notice Emitted when the pause is triggered.
     event Paused();
 
@@ -192,10 +188,6 @@ contract SystemConfig is ProxyAdminOwnedBase, OwnableUpgradeable, Reinitializabl
 
     /// @notice Emitted when a pause is extended.
     event PauseExtended();
-
-    /// @notice Thrown when attempting to enable/disable a feature when already enabled/disabled,
-    ///         respectively.
-    error SystemConfig_InvalidFeatureState();
 
     /// @notice Thrown when a caller is not the guardian but tries to call a guardian-only function
     error SystemConfig_OnlyGuardian();
@@ -210,9 +202,9 @@ contract SystemConfig is ProxyAdminOwnedBase, OwnableUpgradeable, Reinitializabl
     error SystemConfig_NotAlreadyPaused();
 
     /// @notice Semantic version.
-    /// @custom:semver 4.0.0
+    /// @custom:semver 5.0.0
     function version() public pure virtual returns (string memory) {
-        return "4.0.0";
+        return "5.0.0";
     }
 
     /// @notice Constructs the SystemConfig contract.
@@ -575,27 +567,6 @@ contract SystemConfig is ProxyAdminOwnedBase, OwnableUpgradeable, Reinitializabl
         _resourceConfig = _config;
     }
 
-    /// @notice Sets a feature flag enabled or disabled. Can only be called by the ProxyAdmin or
-    ///         its owner.
-    /// @param _feature Feature to set.
-    /// @param _enabled Whether the feature should be enabled or disabled.
-    function setFeature(bytes32 _feature, bool _enabled) external {
-        // Features can only be set by the ProxyAdmin or its owner.
-        _assertOnlyProxyAdminOrProxyAdminOwner();
-
-        // As a sanity check, prevent users from enabling the feature if already enabled or
-        // disabling the feature if already disabled. This helps to prevent accidental misuse.
-        if (_enabled == isFeatureEnabled[_feature]) {
-            revert SystemConfig_InvalidFeatureState();
-        }
-
-        // Set the feature.
-        isFeatureEnabled[_feature] = _enabled;
-
-        // Emit an event.
-        emit FeatureSet(_feature, _enabled);
-    }
-
     /// @notice Pauses the system.
     function pause() external {
         // Only the Guardian or Incident Responder can pause the system.
@@ -677,12 +648,5 @@ contract SystemConfig is ProxyAdminOwnedBase, OwnableUpgradeable, Reinitializabl
     /// @return address The guardian address.
     function guardian() public view returns (address) {
         return GUARDIAN;
-    }
-
-    /// @custom:legacy
-    /// @notice Returns whether the custom gas token feature is enabled.
-    /// @return bool True if the custom gas token feature is enabled, false otherwise.
-    function isCustomGasToken() public view returns (bool) {
-        return isFeatureEnabled[Features.CUSTOM_GAS_TOKEN];
     }
 }
