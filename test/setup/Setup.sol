@@ -4,7 +4,6 @@ pragma solidity 0.8.15;
 // Testing
 import { console2 as console } from "lib/forge-std/src/console2.sol";
 import { Vm, VmSafe } from "lib/forge-std/src/Vm.sol";
-import { FeatureFlags } from "test/setup/FeatureFlags.sol";
 
 // Scripts
 import { DeployConfig } from "scripts/deploy/DeployConfig.s.sol";
@@ -54,7 +53,7 @@ import { TEEProverRegistry } from "src/L1/proofs/tee/TEEProverRegistry.sol";
 ///      sets the L2 contracts directly at the predeploy addresses instead of setting them
 ///      up behind proxies. In the future we will migrate to importing the genesis JSON
 ///      file that is created to set up the L2 contracts instead of setting them up manually.
-abstract contract Setup is FeatureFlags {
+abstract contract Setup {
     using ForkUtils for Fork;
 
     /// @notice The address of the foundry Vm contract.
@@ -174,9 +173,6 @@ abstract contract Setup is FeatureFlags {
         teeProverRegistry = TEEProverRegistry(artifacts.getAddress("TEEProverRegistry"));
 
         console.log("Setup: registered L1 deployments");
-
-        // Update the SystemConfig address.
-        setSystemConfig(systemConfig);
     }
 
     /// @dev Sets up the L2 contracts. Depends on `L1()` being called first.

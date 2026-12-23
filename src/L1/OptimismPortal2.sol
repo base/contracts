@@ -16,7 +16,6 @@ import { Hashing } from "src/libraries/Hashing.sol";
 import { SecureMerkleTrie } from "src/libraries/trie/SecureMerkleTrie.sol";
 import { AddressAliasHelper } from "src/vendor/AddressAliasHelper.sol";
 import { GameStatus, GameType } from "src/libraries/bridge/Types.sol";
-import { Features } from "src/libraries/Features.sol";
 
 // Interfaces
 import { ISemver } from "interfaces/universal/ISemver.sol";
@@ -165,9 +164,6 @@ contract OptimismPortal2 is Initializable, ResourceMetering, ReinitializableBase
     /// @notice Thrown when the portal is paused.
     error OptimismPortal_CallPaused();
 
-    /// @notice Thrown when a CGT withdrawal is not allowed.
-    error OptimismPortal_NotAllowedOnCGTMode();
-
     /// @notice Thrown when the call to the target of a withdrawal fails and the target is a 7702 delegated EOA.
     error OptimismPortal_DelegatedTargetCallFailed();
 
@@ -205,9 +201,9 @@ contract OptimismPortal2 is Initializable, ResourceMetering, ReinitializableBase
     error OptimismPortal_Unproven();
 
     /// @notice Semantic version.
-    /// @custom:semver 7.0.1
+    /// @custom:semver 8.0.0
     function version() public pure virtual returns (string memory) {
-        return "7.0.1";
+        return "8.0.0";
     }
 
     /// @param _proofMaturityDelaySeconds The proof maturity delay in seconds.
@@ -338,11 +334,6 @@ contract OptimismPortal2 is Initializable, ResourceMetering, ReinitializableBase
             revert OptimismPortal_BadTarget();
         }
 
-        // Cannot prove withdrawal with value when custom gas token mode is enabled.
-        if (_isUsingCustomGasToken()) {
-            if (_tx.value > 0) revert OptimismPortal_NotAllowedOnCGTMode();
-        }
-
         // Fetch the dispute game proxy from the `DisputeGameFactory` contract.
         (,, IDisputeGame disputeGameProxy) = disputeGameFactory().gameAtIndex(_disputeGameIndex);
 
@@ -433,11 +424,6 @@ contract OptimismPortal2 is Initializable, ResourceMetering, ReinitializableBase
     {
         // Cannot finalize withdrawal transactions while the system is paused.
         _assertNotPaused();
-
-        // Cannot finalize withdrawal with value when custom gas token mode is enabled.
-        if (_isUsingCustomGasToken()) {
-            if (_tx.value > 0) revert OptimismPortal_NotAllowedOnCGTMode();
-        }
 
         // Make sure that the l2Sender has not yet been set. The l2Sender is set to a value other
         // than the default value when a withdrawal transaction is being finalized. This check is
@@ -554,10 +540,6 @@ contract OptimismPortal2 is Initializable, ResourceMetering, ReinitializableBase
         payable
         metered(_gasLimit)
     {
-        if (_isUsingCustomGasToken()) {
-            if (msg.value > 0) revert OptimismPortal_NotAllowedOnCGTMode();
-        }
-
         // Just to be safe, make sure that people specify address(0) as the target when doing
         // contract creations.
         if (_isCreation && _to != address(0)) {
@@ -599,14 +581,6 @@ contract OptimismPortal2 is Initializable, ResourceMetering, ReinitializableBase
     /// @return The number of proof submitters for the withdrawal hash.
     function numProofSubmitters(bytes32 _withdrawalHash) external view returns (uint256) {
         return proofSubmitters[_withdrawalHash].length;
-    }
-
-    /// @notice Checks if the Custom Gas Token feature is enabled.
-    /// @return bool True if the Custom Gas Token feature is enabled.
-    function _isUsingCustomGasToken() internal view returns (bool) {
-        // NOTE: Chains are not supposed to enable Custom Gas Token (CGT) mode after initial deployment.
-        //       Enabling CGT post-deployment is strongly discouraged and may lead to unexpected behavior.
-        return systemConfig.isFeatureEnabled(Features.CUSTOM_GAS_TOKEN);
     }
 
     /// @notice Asserts that the contract is not paused.

@@ -12,16 +12,16 @@
     "sourceCodeHash": "0x12df1f137e66f1c023d0496f6ecd300c3cf54926de7af4fd4720f1fc8ce82689"
   },
   "src/L1/OptimismPortal2.sol:OptimismPortal2": {
-    "initCodeHash": "0xbf002905aef9f976be34670f737a71fa6292fe469ad3d1469ec815dd3712cd42",
-    "sourceCodeHash": "0xe7ec1b8d91402b825f30135afb1a1394a889313c016cb989e2646522db7dfecf"
+    "initCodeHash": "0x2f05fe886b15fe1d9897ed6c2e653630b40429d12e6aa92271cf843d7a76cf4b",
+    "sourceCodeHash": "0x6030a17521c1f14308cdccde09f4bd579d5241c62ab934a48d66522496ad2c7f"
   },
   "src/L1/ProtocolVersions.sol:ProtocolVersions": {
     "initCodeHash": "0xbca4c0d69dcb7a196a9ebfcc8cb77162fa090377c5dda99831d61c6c68ba4352",
     "sourceCodeHash": "0x411f2590b43bf6fe9d70f393c8e0349192a1aa895ec0fbe0d7695831d3b6cb94"
   },
   "src/L1/SystemConfig.sol:SystemConfig": {
-    "initCodeHash": "0x4a83d1725257aee27f58f9874c543e55b89c3112e190c62ab4858e3c4dbf5bc3",
-    "sourceCodeHash": "0x8e8a236592050a2719e2e1ba657ebec781bb2e9d63b1f1b16d3dc12a6ae27306"
+    "initCodeHash": "0xe25b58338c32a795d9b085e1f546630f5c06a073d2249f30e9e0833d95a7fefc",
+    "sourceCodeHash": "0xc08df3bd4ea6e908199ed9acf9516191f11543e3def3c8d21006960e34824baa"
   },
   "src/L1/proofs/AggregateVerifier.sol:AggregateVerifier": {
     "initCodeHash": "0x03126e568cfee043c0aa55a4c9dc9b6ed13bfdc7afaa83b65f6088e09723681d",
@@ -68,8 +68,8 @@
     "sourceCodeHash": "0x400c4ed19d2125563e482350b22efc341fe54fb9b32b8fdbf93b2fa7cead9f2d"
   },
   "src/L2/L1Block.sol:L1Block": {
-    "initCodeHash": "0xa6dd2668435fc510161fb2085e2fd77ef0cd6735d3e96a3f839b10c064f00317",
-    "sourceCodeHash": "0x6551be49dcb0e2a80e9c1042e7964dc41f70bcb08f9ceefd0c0156de9c14cf2d"
+    "initCodeHash": "0xa8b3c3c709c7dda96f70165ff3e8d1f0162b8060dd44729f0dfc232d3a0e6c7c",
+    "sourceCodeHash": "0xa1d8dd5f3b426686ee41ad0330a13f200de8d8445042f3b71258e271d612f756"
   },
   "src/L2/L1FeeVault.sol:L1FeeVault": {
     "initCodeHash": "0x812f8ec3945f0b2e2a9615cd7c5cdd60dbe8927f41e606cb2bd488c5e6dec02a",

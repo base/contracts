@@ -92,24 +92,6 @@
   },
   {
     "inputs": [],
-    "name": "gasPayingToken",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "addr_",
-        "type": "address"
-      },
-      {
-        "internalType": "uint8",
-        "name": "decimals_",
-        "type": "uint8"
-      }
-    ],
-    "stateMutability": "pure",
-    "type": "function"
-  },
-  {
-    "inputs": [],
     "name": "gasPayingTokenName",
     "outputs": [
       {
@@ -142,19 +124,6 @@
         "internalType": "bytes32",
         "name": "",
         "type": "bytes32"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "isCustomGasToken",
-    "outputs": [
-      {
-        "internalType": "bool",
-        "name": "is_",
-        "type": "bool"
       }
     ],
     "stateMutability": "view",

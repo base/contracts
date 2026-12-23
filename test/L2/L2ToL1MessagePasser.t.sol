@@ -7,7 +7,6 @@ import { CommonTest } from "test/setup/CommonTest.sol";
 // Libraries
 import { Types } from "src/libraries/Types.sol";
 import { Hashing } from "src/libraries/Hashing.sol";
-import { Features } from "src/libraries/Features.sol";
 import { Encoding } from "src/libraries/Encoding.sol";
 import { SemverComp } from "src/libraries/SemverComp.sol";
 
@@ -69,8 +68,6 @@ contract L2ToL1MessagePasser_Version_Test is L2ToL1MessagePasser_TestInit {
 contract L2ToL1MessagePasser_Receive_Test is L2ToL1MessagePasser_TestInit {
     /// @notice Tests that receive() initiates withdrawal with default gas limit.
     function testFuzz_receive_initiatesWithdrawal_succeeds(uint256 _value) external {
-        skipIfSysFeatureEnabled(Features.CUSTOM_GAS_TOKEN);
-
         uint256 nonce = l2ToL1MessagePasser.messageNonce();
         bytes memory data = bytes("");
         bytes32 withdrawalHash =
@@ -90,7 +87,6 @@ contract L2ToL1MessagePasser_Receive_Test is L2ToL1MessagePasser_TestInit {
 contract L2ToL1MessagePasser_Burn_Test is L2ToL1MessagePasser_TestInit {
     /// @notice Tests that `burn` succeeds and destroys the ETH held in the contract.
     function testFuzz_burn_succeeds(uint256 _value) external {
-        skipIfSysFeatureEnabled(Features.CUSTOM_GAS_TOKEN);
         vm.deal(address(l2ToL1MessagePasser), _value);
 
         assertEq(address(l2ToL1MessagePasser).balance, _value);
@@ -117,9 +113,6 @@ contract L2ToL1MessagePasser_InitiateWithdrawal_Test is L2ToL1MessagePasser_Test
     )
         external
     {
-        if (isSysFeatureEnabled(Features.CUSTOM_GAS_TOKEN)) {
-            _value = 0;
-        }
         uint256 nonce = l2ToL1MessagePasser.messageNonce();
 
         bytes32 withdrawalHash = _expectMessagePassed(nonce, _sender, _target, _value, _gasLimit, _data);
@@ -141,7 +134,6 @@ contract L2ToL1MessagePasser_InitiateWithdrawal_Test is L2ToL1MessagePasser_Test
     )
         external
     {
-        skipIfSysFeatureEnabled(Features.CUSTOM_GAS_TOKEN);
         uint256 nonce = l2ToL1MessagePasser.messageNonce();
         bytes32 withdrawalHash = _expectMessagePassed(nonce, address(this), _target, _value, _gasLimit, _data);
 
@@ -160,7 +152,6 @@ contract L2ToL1MessagePasser_InitiateWithdrawal_Test is L2ToL1MessagePasser_Test
     )
         external
     {
-        skipIfSysFeatureEnabled(Features.CUSTOM_GAS_TOKEN);
         uint256 nonce = l2ToL1MessagePasser.messageNonce();
         vm.deal(alice, _value);
         bytes32 withdrawalHash = _expectMessagePassed(nonce, alice, _target, _value, _gasLimit, _data);

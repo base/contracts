@@ -64,15 +64,9 @@ contract L1Block is ISemver {
     /// @notice The DA footprint gas scalar.
     uint16 public daFootprintGasScalar;
 
-    /// @custom:semver 1.8.0
+    /// @custom:semver 2.0.0
     function version() public pure virtual returns (string memory) {
-        return "1.8.0";
-    }
-
-    /// @notice Returns the gas paying token, its decimals, name and symbol.
-    function gasPayingToken() public pure virtual returns (address addr_, uint8 decimals_) {
-        addr_ = Constants.ETHER;
-        decimals_ = 18;
+        return "2.0.0";
     }
 
     /// @notice Returns the gas paying token name.
@@ -87,12 +81,6 @@ contract L1Block is ISemver {
     ///         This function cannot be removed because WETH depends on it.
     function gasPayingTokenSymbol() public view virtual returns (string memory symbol_) {
         symbol_ = "ETH";
-    }
-
-    /// @notice Getter for custom gas token paying networks. Returns true if the
-    ///         network uses a custom gas token.
-    function isCustomGasToken() public view virtual returns (bool is_) {
-        is_ = false;
     }
 
     /// @custom:legacy
