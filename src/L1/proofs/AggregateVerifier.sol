@@ -72,6 +72,9 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     /// @notice The fast finalization delay.
     uint64 public constant FAST_FINALIZATION_DELAY = 1 days;
 
+    /// @notice The timeout after which an unresolved game's bond can be claimed.
+    uint64 public constant CREDIT_CLAIM_TIMEOUT = 14 days;
+
     /// @notice The EIP-2935 blockhash history contract address (deployed post-Pectra).
     /// @dev This contract stores blockhashes for the last ~8192 blocks, extending the
     ///      256-block window of the native blockhash() opcode.
@@ -260,7 +263,7 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     //                         Errors                             //
     ////////////////////////////////////////////////////////////////
     /// @notice When the block interval or intermediate block interval is invalid.
-    error InvalidBlockInterval(uint256 slowBlockInterval, uint256 slowIntermediateBlockInterval);
+    error InvalidBlockInterval(uint256 blockInterval, uint256 intermediateBlockInterval);
 
     /// @notice When the slow- and fast-block intervals do not yield the same intermediate root count.
     error MismatchedIntermediateRootCount(uint256 slowCount, uint256 fastCount);
@@ -328,6 +331,9 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     /// @notice Thrown when there are not enough proofs to resolve the game.
     error NotEnoughProofs();
 
+    /// @notice Thrown when a required address argument is the zero address.
+    error ZeroAddress();
+
     /// @param gameType_ The game type.
     /// @param anchorStateRegistry_ The anchor state registry.
     /// @param delayedWETH The delayed WETH contract.
@@ -354,6 +360,11 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     ) {
         _validateIntervals(intervalConfig);
         if (scheduleConfig.blockTime == 0) revert InvalidL2BlockTime();
+        if (address(anchorStateRegistry_) == address(0)) revert ZeroAddress();
+        if (address(delayedWETH) == address(0)) revert ZeroAddress();
+        if (address(teeVerifier) == address(0)) revert ZeroAddress();
+        if (address(zkVerifier) == address(0)) revert ZeroAddress();
+        if (address(scheduleConfig.protocolVersions) == address(0)) revert ZeroAddress();
 
         // Set up initial game state.
         GAME_TYPE = gameType_;
@@ -377,6 +388,9 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         PROTOCOL_VERSIONS = scheduleConfig.protocolVersions;
 
         INITIALIZE_CALLDATA_SIZE = 0x8E + 0x20 * intermediateOutputRootsCount();
+
+        // Lock the implementation contract against direct initialization; CWIA clones start uninitialized.
+        initialized = true;
     }
 
     /// @notice Initializes the contract.
@@ -714,13 +728,13 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
         // The bond must not have been claimed yet.
         if (bondClaimed) revert NoCreditToClaim();
 
-        // The game must have resolved or 14 days have passed since creation.
+        // The game must have resolved or `CREDIT_CLAIM_TIMEOUT` has passed since creation.
         // 14 days chosen as the proof system should have progressed enough so this can't update the
         // anchor state registry anymore.
         if (expectedResolution.raw() != type(uint64).max) {
             if (resolvedAt.raw() == 0) revert GameNotResolved();
         } else {
-            if (block.timestamp < createdAt.raw() + 14 days) revert GameNotOver();
+            if (block.timestamp < createdAt.raw() + CREDIT_CLAIM_TIMEOUT) revert GameNotOver();
         }
 
         if (!bondUnlocked) {
@@ -1176,9 +1190,9 @@ contract AggregateVerifier is Clone, ReentrancyGuard, ISemver {
     }
 
     /// @notice Semantic version.
-    /// @custom:semver 0.3.1
+    /// @custom:semver 0.3.2
     function version() public pure virtual returns (string memory) {
-        return "0.3.1";
+        return "0.3.2";
     }
 
     /// @notice Derives an L2 block timestamp: the slow cadence before the speedup, whole-second groups after it.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.15;
 
-import { BadExtraData, BondTransferFailed, GameNotResolved } from "src/libraries/bridge/Errors.sol";
+import { AlreadyInitialized, BadExtraData, BondTransferFailed, GameNotResolved } from "src/libraries/bridge/Errors.sol";
 import { IAnchorStateRegistry } from "interfaces/L1/proofs/IAnchorStateRegistry.sol";
 import { IDelayedWETH } from "interfaces/L1/proofs/IDelayedWETH.sol";
 import { IDisputeGame } from "interfaces/L1/proofs/IDisputeGame.sol";
@@ -282,6 +282,78 @@ contract AggregateVerifierTest is BaseTest {
             }),
             _defaultScheduleConfig()
         );
+    }
+
+    function test_constructor_zeroAddress_reverts() public {
+        vm.expectRevert(AggregateVerifier.ZeroAddress.selector);
+        new AggregateVerifier(
+            GameTypes.AGGREGATE_VERIFIER,
+            IAnchorStateRegistry(address(0)),
+            IDelayedWETH(payable(address(delayedWETH))),
+            IVerifier(address(teeVerifier)),
+            IVerifier(address(zkVerifier)),
+            TEE_IMAGE_HASH,
+            AggregateVerifier.ZkHashes(ZK_RANGE_HASH, ZK_AGGREGATE_HASH),
+            CONFIG_HASH,
+            L2_CHAIN_ID,
+            _defaultIntervalConfig(),
+            _defaultScheduleConfig()
+        );
+
+        vm.expectRevert(AggregateVerifier.ZeroAddress.selector);
+        new AggregateVerifier(
+            GameTypes.AGGREGATE_VERIFIER,
+            IAnchorStateRegistry(address(anchorStateRegistry)),
+            IDelayedWETH(payable(address(0))),
+            IVerifier(address(teeVerifier)),
+            IVerifier(address(zkVerifier)),
+            TEE_IMAGE_HASH,
+            AggregateVerifier.ZkHashes(ZK_RANGE_HASH, ZK_AGGREGATE_HASH),
+            CONFIG_HASH,
+            L2_CHAIN_ID,
+            _defaultIntervalConfig(),
+            _defaultScheduleConfig()
+        );
+
+        vm.expectRevert(AggregateVerifier.ZeroAddress.selector);
+        new AggregateVerifier(
+            GameTypes.AGGREGATE_VERIFIER,
+            IAnchorStateRegistry(address(anchorStateRegistry)),
+            IDelayedWETH(payable(address(delayedWETH))),
+            IVerifier(address(0)),
+            IVerifier(address(zkVerifier)),
+            TEE_IMAGE_HASH,
+            AggregateVerifier.ZkHashes(ZK_RANGE_HASH, ZK_AGGREGATE_HASH),
+            CONFIG_HASH,
+            L2_CHAIN_ID,
+            _defaultIntervalConfig(),
+            _defaultScheduleConfig()
+        );
+
+        vm.expectRevert(AggregateVerifier.ZeroAddress.selector);
+        new AggregateVerifier(
+            GameTypes.AGGREGATE_VERIFIER,
+            IAnchorStateRegistry(address(anchorStateRegistry)),
+            IDelayedWETH(payable(address(delayedWETH))),
+            IVerifier(address(teeVerifier)),
+            IVerifier(address(0)),
+            TEE_IMAGE_HASH,
+            AggregateVerifier.ZkHashes(ZK_RANGE_HASH, ZK_AGGREGATE_HASH),
+            CONFIG_HASH,
+            L2_CHAIN_ID,
+            _defaultIntervalConfig(),
+            _defaultScheduleConfig()
+        );
+
+        AggregateVerifier.ScheduleConfig memory zeroProtocolVersions = _defaultScheduleConfig();
+        zeroProtocolVersions.protocolVersions = IProtocolVersions(address(0));
+        vm.expectRevert(AggregateVerifier.ZeroAddress.selector);
+        _deployAggregateVerifier(_defaultIntervalConfig(), zeroProtocolVersions);
+    }
+
+    function test_initialize_directOnImplementation_reverts() public {
+        vm.expectRevert(AlreadyInitialized.selector);
+        aggregateVerifierImpl.initializeWithInitData(hex"00");
     }
 
     /// @notice A claim whose L2 timestamp L1 has not yet reached cannot open a game, so a game can
