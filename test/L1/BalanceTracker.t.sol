@@ -63,6 +63,7 @@ contract BalanceTrackerTest is Test {
         assertEq(tracker.MAX_SYSTEM_ADDRESS_COUNT(), MAX_SYSTEM_ADDRESS_COUNT);
         assertEq(tracker.PROFIT_WALLET(), PROFIT_WALLET);
         assertEq(tracker.version(), "1.0.0");
+        assertEq(tracker.initVersion(), 3);
 
         vm.expectRevert("Initializable: contract is already initialized");
         tracker.initialize(systemAddresses, targetBalances);
@@ -155,7 +156,89 @@ contract BalanceTrackerTest is Test {
         balanceTracker.initialize(systemAddresses, targetBalances);
     }
 
+    function test_upgrade_alreadyInitializedProxy_preservesStateAndReentrancyGuard_succeeds() external {
+        ReenterProcessFees reenter = new ReenterProcessFees();
+        address payable reentrancySystemAddress = payable(address(reenter));
+        systemAddresses[0] = reentrancySystemAddress;
+        Proxy proxy = new Proxy(address(safeAdmin));
+        safeAdmin.upgradeAndCall(
+            proxy,
+            address(balanceTrackerImpl),
+            abi.encodeCall(BalanceTracker.initialize, (systemAddresses, targetBalances))
+        );
+
+        // Upgrade an already-initialized proxy (at _initialized == 3) via upgradeTo without re-initializing.
+        BalanceTracker newImpl = new BalanceTracker(PROFIT_WALLET);
+        safeAdmin.upgrade(proxy, address(newImpl));
+
+        BalanceTracker upgraded = BalanceTracker(payable(address(proxy)));
+        assertEq(upgraded.version(), "1.0.0");
+        assertEq(upgraded.initVersion(), 3);
+        assertEq(upgraded.systemAddresses(0), reentrancySystemAddress);
+        assertEq(upgraded.systemAddresses(1), L2_OUTPUT_PROPOSER);
+        assertEq(upgraded.targetBalances(0), BATCH_SENDER_TARGET_BALANCE);
+        assertEq(upgraded.targetBalances(1), L2_OUTPUT_PROPOSER_TARGET_BALANCE);
+
+        // Initializer remains locked after upgrade.
+        vm.prank(address(safeAdmin));
+        vm.expectRevert("Initializable: contract is already initialized");
+        upgraded.initialize(systemAddresses, targetBalances);
+
+        // ReentrancyGuard _status slot remains valid and processFees() still blocks reentrancy.
+        vm.deal(address(upgraded), INITIAL_BALANCE_TRACKER_BALANCE);
+        upgraded.processFees();
+        assertTrue(reenter.reentered());
+        assertFalse(reenter.reentrancySucceeded());
+        assertEq(
+            reenter.reentrancyRevertData(), abi.encodeWithSignature("Error(string)", "ReentrancyGuard: reentrant call")
+        );
+        assertEq(address(upgraded).balance, 0);
+        assertEq(reentrancySystemAddress.balance, BATCH_SENDER_TARGET_BALANCE);
+        assertEq(L2_OUTPUT_PROPOSER.balance, L2_OUTPUT_PROPOSER_TARGET_BALANCE);
+    }
+
+    function test_upgradeAndCall_reinitializeFromLowerVersion_succeeds() external {
+        Proxy proxy = new Proxy(address(safeAdmin));
+        safeAdmin.upgradeAndCall(
+            proxy,
+            address(balanceTrackerImpl),
+            abi.encodeCall(BalanceTracker.initialize, (systemAddresses, targetBalances))
+        );
+
+        // Simulate a proxy currently initialized at version 2 (prior to the v3 upgrade).
+        vm.store(address(proxy), bytes32(0), bytes32(uint256(2)));
+
+        address payable newSystemAddress = payable(address(4001));
+        address payable[] memory newSystemAddresses = new address payable[](1);
+        newSystemAddresses[0] = newSystemAddress;
+        uint256[] memory newTargetBalances = new uint256[](1);
+        newTargetBalances[0] = 500 ether;
+
+        // Non-admin cannot front-run the v3 reinitialization.
+        vm.prank(PROXY_ADMIN_OWNER);
+        vm.expectRevert(BalanceTracker.BalanceTracker_NotProxyAdmin.selector);
+        BalanceTracker(payable(address(proxy))).initialize(newSystemAddresses, newTargetBalances);
+
+        // Proxy admin atomically upgrades and re-initializes to version 3.
+        BalanceTracker newImpl = new BalanceTracker(PROFIT_WALLET);
+        safeAdmin.upgradeAndCall(
+            proxy, address(newImpl), abi.encodeCall(BalanceTracker.initialize, (newSystemAddresses, newTargetBalances))
+        );
+
+        BalanceTracker upgraded = BalanceTracker(payable(address(proxy)));
+        assertEq(upgraded.systemAddresses(0), newSystemAddress);
+        assertEq(upgraded.targetBalances(0), 500 ether);
+        vm.expectRevert();
+        upgraded.systemAddresses(1);
+
+        vm.prank(address(safeAdmin));
+        vm.expectRevert("Initializable: contract is already initialized");
+        upgraded.initialize(newSystemAddresses, newTargetBalances);
+    }
+
     function test_initializer_success() external view {
+        assertEq(balanceTracker.version(), "1.0.0");
+        assertEq(balanceTracker.initVersion(), 3);
         assertEq(balanceTracker.systemAddresses(0), systemAddresses[0]);
         assertEq(balanceTracker.systemAddresses(1), systemAddresses[1]);
         assertEq(balanceTracker.targetBalances(0), targetBalances[0]);

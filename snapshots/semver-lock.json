@@ -1,7 +1,7 @@
 {
   "src/L1/BalanceTracker.sol:BalanceTracker": {
-    "initCodeHash": "0xd05b8739f0d4aa0c9382441378b22ad567f782f0d12e9025413fd5ef22a3a9ac",
-    "sourceCodeHash": "0xc379a5b0e19349b5f6d92d531dd9d2309825dd5d0c5bbd9e0d3e2ec08136e7b2"
+    "initCodeHash": "0x228b1e1445ecaf8b26e9f2292536fd53045ab8434afa3425a44cc7b0c0e3bab2",
+    "sourceCodeHash": "0xb39b658b5169858b0c64e8b3e45555f3258691fb9fcf016fbfae299c37e21f56"
   },
   "src/L1/L1CrossDomainMessenger.sol:L1CrossDomainMessenger": {
     "initCodeHash": "0x5b8cb34d7c45a7c0c9b9f05c4c4e7dc7c0d5dabe03bba6b67dab3dc936da7051",

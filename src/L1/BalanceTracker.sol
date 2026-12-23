@@ -5,6 +5,7 @@ pragma solidity 0.8.15;
 import {
     ReentrancyGuardUpgradeable
 } from "lib/openzeppelin-contracts-upgradeable/contracts/security/ReentrancyGuardUpgradeable.sol";
+import { ReinitializableBase } from "src/universal/ReinitializableBase.sol";
 
 // Libraries
 import { Constants } from "src/libraries/Constants.sol";
@@ -17,7 +18,7 @@ import { ISemver } from "interfaces/universal/ISemver.sol";
 /// @custom:proxied true
 /// @title BalanceTracker
 /// @notice Funds system addresses and sends the remaining profits to the profit wallet.
-contract BalanceTracker is ReentrancyGuardUpgradeable, ISemver {
+contract BalanceTracker is ReentrancyGuardUpgradeable, ReinitializableBase, ISemver {
     //////////////////////////////////////////////////////////////////////////////////////
     ///                                   Constants                                    ///
     //////////////////////////////////////////////////////////////////////////////////////
@@ -101,7 +102,7 @@ contract BalanceTracker is ReentrancyGuardUpgradeable, ISemver {
     /// @dev Constructor for the BalanceTracker contract that sets an immutable variable.
     ///
     /// @param profitWallet The address to send remaining ETH profits to.
-    constructor(address payable profitWallet) {
+    constructor(address payable profitWallet) ReinitializableBase(3) {
         if (profitWallet == address(0)) revert BalanceTracker_ZeroProfitWallet();
 
         PROFIT_WALLET = profitWallet;
@@ -119,7 +120,7 @@ contract BalanceTracker is ReentrancyGuardUpgradeable, ISemver {
         emit ReceivedFunds({ sender: msg.sender, amount: msg.value });
     }
 
-    /// @notice Initializes the BalanceTracker contract.
+    /// @notice Initializes the BalanceTracker contract. Callable only by the proxy admin.
     ///
     /// @param systemAddresses_ The system addresses being funded.
     /// @param targetBalances_  The target balances for system addresses.
@@ -128,8 +129,10 @@ contract BalanceTracker is ReentrancyGuardUpgradeable, ISemver {
         uint256[] memory targetBalances_
     )
         external
-        reinitializer(3)
+        reinitializer(initVersion())
     {
+        // Read the EIP-1967 admin slot directly rather than inheriting ProxyAdminOwnedBase: live Base Mainnet and
+        // Sepolia proxies set a Gnosis Safe directly as proxy admin, which has no `owner()` method.
         address proxyAdmin = Storage.getAddress(Constants.PROXY_OWNER_ADDRESS);
         if (proxyAdmin == address(0) || msg.sender != proxyAdmin) revert BalanceTracker_NotProxyAdmin();
 
