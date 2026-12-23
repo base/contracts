@@ -72,9 +72,9 @@ build-dev *ARGS: lint-fix-no-fail
 build-go-ffi:
   cd ./scripts/go-ffi && go build -buildvcs=false
 
-# Cleans build artifacts and deployments.
+# Cleans build artifacts.
 clean:
-  rm -rf ./artifacts ./forge-artifacts ./cache ./scripts/go-ffi/go-ffi ./deployments/hardhat/*
+  rm -rf ./artifacts ./forge-artifacts ./cache ./scripts/go-ffi/go-ffi
 
 
 ########################################################

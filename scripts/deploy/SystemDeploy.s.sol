@@ -3,13 +3,11 @@ pragma solidity 0.8.15;
 
 import { console2 as console } from "lib/forge-std/src/console2.sol";
 import { Script } from "lib/forge-std/src/Script.sol";
-import { VmSafe } from "lib/forge-std/src/Vm.sol";
 
 import { Artifacts } from "scripts/Artifacts.s.sol";
 import { Config } from "scripts/libraries/Config.sol";
 import { DeployConfig } from "scripts/deploy/DeployConfig.s.sol";
 import { DeployUtils } from "scripts/libraries/DeployUtils.sol";
-import { StateDiff } from "scripts/libraries/StateDiff.sol";
 import { Types } from "scripts/libraries/Types.sol";
 
 import { IL1CrossDomainMessenger } from "interfaces/L1/IL1CrossDomainMessenger.sol";
@@ -139,35 +137,10 @@ contract SystemDeploy is Script {
         return string(vm.ffi(command));
     }
 
-    /// @notice Records the deployment state diff to `snapshots/state-diff/<chainid>.json`.
-    modifier stateDiff() {
-        vm.startStateDiffRecording();
-        _;
-        VmSafe.AccountAccess[] memory accesses = vm.stopAndReturnStateDiff();
-        console.log(
-            "Writing %d state diff account accesses to snapshots/state-diff/%s.json",
-            accesses.length,
-            vm.toString(block.chainid)
-        );
-        string memory json = StateDiff.encodeAccountAccesses(accesses);
-        string memory statediffPath =
-            string.concat(vm.projectRoot(), "/snapshots/state-diff/", vm.toString(block.chainid), ".json");
-        vm.writeJson({ json: json, path: statediffPath });
-    }
-
     /// @notice Deploys a fresh OP Stack from the active deploy config.
     function run() public {
         console.log("Deploying a fresh OP Stack");
-        _runConfigured();
-    }
-
-    /// @notice Deploys a fresh OP Stack and writes the state diff for Kontrol summaries.
-    function runWithStateDiff() public stateDiff {
-        _runConfigured();
-    }
-
-    function _runConfigured() internal returns (DeployOutput memory output_) {
-        output_ = deploy(_deployInput());
+        deploy(_deployInput());
 
         vm.startPrank(ISystemConfig(artifacts.mustGetAddress("SystemConfigProxy")).guardian());
         IAnchorStateRegistry(artifacts.mustGetAddress("AnchorStateRegistryProxy"))

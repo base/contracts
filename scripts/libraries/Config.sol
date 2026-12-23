@@ -11,15 +11,14 @@ enum Fork {
     ECOTONE,
     FJORD,
     ISTHMUS,
-    JOVIAN,
-    INTEROP
+    JOVIAN
 }
 
-Fork constant LATEST_FORK = Fork.INTEROP;
+Fork constant LATEST_FORK = Fork.JOVIAN;
 
 library ForkUtils {
     function toString(Fork _fork) internal pure returns (string memory) {
-        string[7] memory names = ["none", "delta", "ecotone", "fjord", "isthmus", "jovian", "interop"];
+        string[6] memory names = ["none", "delta", "ecotone", "fjord", "isthmus", "jovian"];
         return names[uint8(_fork)];
     }
 }

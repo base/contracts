@@ -15,24 +15,16 @@ coverage.out
 
 # Scripts
 scripts/go-ffi/go-ffi
-scripts/go-ffi/go-ffi-cannon64
 
 # Environment Variables
 .envrc
 !.envrc.example
 
 # Deployments
-deployments/900
-deployments/901
-deployments/hardhat
-deployments/getting-started
-deployments/*/.deploy
-deployments/1337
 deployments/31337-deploy.json
 deployments/1-deploy.json
 
 # Local deploy configs
-deploy-config/getting-started.json
 deploy-config/*.local.json
 
 # IDE

@@ -299,13 +299,13 @@ contract AnchorStateRegistry_Initialize_Test is AnchorStateRegistry_TestInit {
 contract AnchorStateRegistry_Paused_Test is AnchorStateRegistry_TestInit {
     /// @notice Tests that paused() will return the correct value.
     function test_paused_succeeds() public {
-        // Pause the superchain.
+        // Pause the system.
         _setPaused(true);
 
         // Paused should return true.
         assertTrue(anchorStateRegistry.paused());
 
-        // Unpause the superchain.
+        // Unpause the system.
         _setPaused(false);
 
         // Paused should return false.
@@ -468,12 +468,12 @@ contract AnchorStateRegistry_GetAnchorRoot_Test is AnchorStateRegistry_TestInit 
         _assertAnchorRootEqGame(gameProxy);
     }
 
-    /// @notice Tests that getAnchorRoot will return the latest anchor root even if the superchain
-    ///         is paused.
-    function test_getAnchorRoot_superchainPaused_succeeds() public {
+    /// @notice Tests that getAnchorRoot will return the latest anchor root even if the system is
+    ///         paused.
+    function test_getAnchorRoot_paused_succeeds() public {
         _setAnchorStateToGameProxy();
 
-        // Pause the superchain.
+        // Pause the system.
         _setPaused(true);
 
         _assertAnchorRootEqGame(gameProxy);
@@ -694,9 +694,9 @@ contract AnchorStateRegistry_IsGameProper_Test is AnchorStateRegistry_TestInit {
         assertFalse(anchorStateRegistry.isGameProper(gameProxy));
     }
 
-    /// @notice Tests that isGameProper will return false if the superchain is paused.
-    function test_isGameProper_superchainPaused_succeeds() public {
-        // Pause the superchain.
+    /// @notice Tests that isGameProper will return false if the system is paused.
+    function test_isGameProper_paused_succeeds() public {
+        // Pause the system.
         _setPaused(true);
 
         // Game should not be proper.
@@ -831,9 +831,9 @@ contract AnchorStateRegistry_IsGameClaimValid_Test is AnchorStateRegistry_TestIn
         assertFalse(anchorStateRegistry.isGameClaimValid(gameProxy));
     }
 
-    /// @notice Tests that isGameClaimValid will return false if the superchain is paused.
-    function test_isGameClaimValid_superchainPaused_succeeds() public {
-        // Pause the superchain.
+    /// @notice Tests that isGameClaimValid will return false if the system is paused.
+    function test_isGameClaimValid_paused_succeeds() public {
+        // Pause the system.
         _setPaused(true);
 
         // Game should not be valid.
@@ -970,11 +970,11 @@ contract AnchorStateRegistry_SetAnchorState_Test is AnchorStateRegistry_TestInit
         _assertAnchorEq(gameProxy.gameType(), root, l2BlockNumber);
     }
 
-    /// @notice Tests that setAnchorState will revert if the superchain is paused.
-    function test_setAnchorState_superchainPaused_fails() public {
+    /// @notice Tests that setAnchorState will revert if the system is paused.
+    function test_setAnchorState_paused_fails() public {
         (Hash root, uint256 l2BlockNumber) = anchorStateRegistry.getAnchorRoot();
 
-        // Pause the superchain.
+        // Pause the system.
         _setPaused(true);
 
         _expectSetAnchorStateInvalid(gameProxy, address(gameProxy));

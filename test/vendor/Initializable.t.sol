@@ -244,15 +244,13 @@ contract Initializer_Test is CommonTest {
     }
 
     /// @notice Tests that:
-    ///         1. All `Initializable` contracts in `src/` (except periphery) are accounted for in `contracts`.
+    ///         1. All `Initializable` contracts in `src/` are accounted for in `contracts`.
     ///         2. The `_initialized` flag of each contract is properly set.
     ///         3. The `initialize()` function of each contract cannot be called again.
     function test_cannotReinitialize_succeeds() public {
         // Collect exclusions.
         uint256 j;
-        string[] memory excludes = new string[](20);
-        // Periphery contracts don't get deployed as part of the standard deployment script.
-        excludes[j++] = "src/periphery/*";
+        string[] memory excludes = new string[](address(teeProverRegistry) == address(0) ? 4 : 3);
         // L2 contract initialization is tested in Predeploys.t.sol
         excludes[j++] = "src/L2/*";
         // Contract is not deployed as part of the standard deployment script.
@@ -263,6 +261,7 @@ contract Initializer_Test is CommonTest {
         if (address(teeProverRegistry) == address(0)) {
             excludes[j++] = "src/L1/proofs/tee/TEEProverRegistry.sol";
         }
+        assertEq(j, excludes.length);
 
         // Get all contract names in the src directory, minus the excluded contracts.
         string[] memory contractNames = ForgeArtifacts.getContractNames("src/*", excludes);

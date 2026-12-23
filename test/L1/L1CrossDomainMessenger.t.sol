@@ -128,7 +128,7 @@ contract L1CrossDomainMessenger_Initialize_Test is L1CrossDomainMessenger_TestIn
 /// @title L1CrossDomainMessenger_Paused_Test
 /// @notice Tests for the `paused` functionality of the L1CrossDomainMessenger.
 contract L1CrossDomainMessenger_Paused_Test is L1CrossDomainMessenger_TestInit {
-    /// @notice Tests that the superchain config is called by the messenger's paused function.
+    /// @notice Tests that the system config is called by the messenger's paused function.
     function test_pause_callsSystemConfig_succeeds() external {
         // We use abi.encodeWithSignature because paused is overloaded.
         // nosemgrep: sol-style-use-abi-encodecall
@@ -136,7 +136,7 @@ contract L1CrossDomainMessenger_Paused_Test is L1CrossDomainMessenger_TestInit {
         l1CrossDomainMessenger.paused();
     }
 
-    /// @notice Tests that changing the superchain config paused status changes the return value
+    /// @notice Tests that changing the system config paused status changes the return value
     ///         of the messenger.
     function test_pause_matchesSystemConfig_succeeds() external {
         assertFalse(l1CrossDomainMessenger.paused());
