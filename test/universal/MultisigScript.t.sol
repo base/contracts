@@ -210,6 +210,51 @@ contract MultisigScriptTest is Test, MultisigScript {
         assertTrue(LibString.contains(loggedStr, "domain"), "EIP-712 output should contain domain");
         assertTrue(LibString.contains(loggedStr, "message"), "EIP-712 output should contain message");
     }
+
+    function getNonceForTest(address _safe) external view returns (uint256) {
+        return _getNonce({ safe: _safe });
+    }
+
+    function _etchSafeWithNonce(
+        string memory _label,
+        uint256 _nonce
+    )
+        internal
+        returns (address testSafe, string memory envVar)
+    {
+        testSafe = makeAddr(_label);
+        vm.etch(testSafe, Preinstalls.getDeployedCode(Preinstalls.Safe_v130, block.chainid));
+        vm.store(testSafe, Simulation.SAFE_NONCE_SLOT, bytes32(_nonce));
+        envVar = string.concat("SAFE_NONCE_", vm.toUppercase({ input: vm.toString({ value: testSafe }) }));
+    }
+
+    /// @notice Tests that _getNonce falls back to the Safe's on-chain nonce when no override is set.
+    function test_getNonce_unset_returnsSafeNonce() external {
+        (address testSafe,) = _etchSafeWithNonce("getNonce-unset", 7);
+        assertEq(_getNonce({ safe: testSafe }), 7);
+    }
+
+    /// @notice Tests that _getNonce treats an empty override as unset and falls back to the Safe's nonce.
+    function test_getNonce_emptyOverride_returnsSafeNonce() external {
+        (address testSafe, string memory envVar) = _etchSafeWithNonce("getNonce-empty", 7);
+        vm.setEnv({ name: envVar, value: "" });
+        assertEq(_getNonce({ safe: testSafe }), 7);
+    }
+
+    /// @notice Tests that _getNonce uses a valid address-specific override.
+    function test_getNonce_addressOverride_succeeds() external {
+        (address testSafe, string memory envVar) = _etchSafeWithNonce("getNonce-valid", 7);
+        vm.setEnv({ name: envVar, value: "42" });
+        assertEq(_getNonce({ safe: testSafe }), 42);
+    }
+
+    /// @notice Tests that _getNonce reverts when an override is present but not a valid uint256.
+    function test_getNonce_invalidAddressOverride_reverts() external {
+        (address testSafe, string memory envVar) = _etchSafeWithNonce("getNonce-invalid", 7);
+        vm.setEnv({ name: envVar, value: "not-a-uint" });
+        vm.expectRevert();
+        this.getNonceForTest(testSafe);
+    }
 }
 
 abstract contract MultisigScriptNestedBase is Test, MultisigScript {
