@@ -211,8 +211,8 @@ contract MultisigScriptTest is Test, MultisigScript {
         assertTrue(LibString.contains(loggedStr, "message"), "EIP-712 output should contain message");
     }
 
-    function getNonceForTest(address _safe) external view returns (uint256) {
-        return _getNonce({ safe: _safe });
+    function getNonceFromEnvForTest(address _safe, string memory _defaultEnvVar) external view returns (uint256) {
+        return _getNonceFromEnv({ safe: _safe, defaultEnvVar: _defaultEnvVar });
     }
 
     function _etchSafeWithNonce(
@@ -220,40 +220,100 @@ contract MultisigScriptTest is Test, MultisigScript {
         uint256 _nonce
     )
         internal
-        returns (address testSafe, string memory envVar)
+        returns (address testSafe, string memory addrEnvVar, string memory defaultEnvVar)
     {
         testSafe = makeAddr(_label);
         vm.etch(testSafe, Preinstalls.getDeployedCode(Preinstalls.Safe_v130, block.chainid));
         vm.store(testSafe, Simulation.SAFE_NONCE_SLOT, bytes32(_nonce));
-        envVar = string.concat("SAFE_NONCE_", vm.toUppercase({ input: vm.toString({ value: testSafe }) }));
+        string memory safeHex = vm.toUppercase({ input: vm.toString({ value: testSafe }) });
+        addrEnvVar = string.concat("SAFE_NONCE_", safeHex);
+        defaultEnvVar = string.concat("TEST_SAFE_NONCE_", safeHex);
     }
 
-    /// @notice Tests that _getNonce falls back to the Safe's on-chain nonce when no override is set.
-    function test_getNonce_unset_returnsSafeNonce() external {
-        (address testSafe,) = _etchSafeWithNonce("getNonce-unset", 7);
-        assertEq(_getNonce({ safe: testSafe }), 7);
+    function _assertRevertsInvalidEnvUint(
+        address _safe,
+        string memory _defaultEnvVar,
+        string memory _expectedEnvVar
+    )
+        internal
+        view
+    {
+        try this.getNonceFromEnvForTest(_safe, _defaultEnvVar) {
+            assertTrue(false, "Expected _getNonceFromEnv to revert on malformed env var");
+        } catch (bytes memory reason) {
+            assertTrue(
+                LibString.contains(string(reason), string.concat("vm.envUint: failed parsing $", _expectedEnvVar)),
+                string(reason)
+            );
+        }
     }
 
-    /// @notice Tests that _getNonce treats an empty override as unset and falls back to the Safe's nonce.
-    function test_getNonce_emptyOverride_returnsSafeNonce() external {
-        (address testSafe, string memory envVar) = _etchSafeWithNonce("getNonce-empty", 7);
-        vm.setEnv({ name: envVar, value: "" });
-        assertEq(_getNonce({ safe: testSafe }), 7);
+    /// @notice Tests that _getNonceFromEnv falls back to the Safe's onchain nonce when no override is set.
+    function test_getNonce_unset_succeeds() external {
+        (address testSafe,, string memory defaultEnvVar) = _etchSafeWithNonce("getNonce-unset", 7);
+        assertEq(_getNonceFromEnv({ safe: testSafe, defaultEnvVar: defaultEnvVar }), 7);
+    }
+
+    /// @notice Tests that empty overrides are treated as unset and fall back to the Safe's onchain nonce.
+    function test_getNonce_emptyOverrides_succeeds() external {
+        (address testSafe, string memory addrEnvVar, string memory defaultEnvVar) =
+            _etchSafeWithNonce("getNonce-empty", 7);
+        vm.setEnv({ name: addrEnvVar, value: "" });
+        vm.setEnv({ name: defaultEnvVar, value: "" });
+        assertEq(_getNonceFromEnv({ safe: testSafe, defaultEnvVar: defaultEnvVar }), 7);
     }
 
     /// @notice Tests that _getNonce uses a valid address-specific override.
     function test_getNonce_addressOverride_succeeds() external {
-        (address testSafe, string memory envVar) = _etchSafeWithNonce("getNonce-valid", 7);
-        vm.setEnv({ name: envVar, value: "42" });
+        (address testSafe, string memory addrEnvVar,) = _etchSafeWithNonce("getNonce-addr-valid", 7);
+        vm.setEnv({ name: addrEnvVar, value: "42" });
         assertEq(_getNonce({ safe: testSafe }), 42);
     }
 
-    /// @notice Tests that _getNonce reverts when an override is present but not a valid uint256.
+    /// @notice Tests that the fallback override is used when the address-specific override is unset or empty.
+    function test_getNonce_defaultOverride_succeeds() external {
+        (address testSafe, string memory addrEnvVar, string memory defaultEnvVar) =
+            _etchSafeWithNonce("getNonce-default-valid", 7);
+        vm.setEnv({ name: defaultEnvVar, value: "19" });
+        assertEq(_getNonceFromEnv({ safe: testSafe, defaultEnvVar: defaultEnvVar }), 19);
+
+        vm.setEnv({ name: addrEnvVar, value: "" });
+        assertEq(_getNonceFromEnv({ safe: testSafe, defaultEnvVar: defaultEnvVar }), 19);
+    }
+
+    /// @notice Tests that a valid address-specific override takes precedence over both valid and malformed fallback
+    /// values.
+    function test_getNonce_addressOverridePrecedence_succeeds() external {
+        (address testSafe, string memory addrEnvVar, string memory defaultEnvVar) =
+            _etchSafeWithNonce("getNonce-precedence", 7);
+        vm.setEnv({ name: addrEnvVar, value: "42" });
+        vm.setEnv({ name: defaultEnvVar, value: "19" });
+        assertEq(_getNonceFromEnv({ safe: testSafe, defaultEnvVar: defaultEnvVar }), 42);
+
+        vm.setEnv({ name: defaultEnvVar, value: "not-a-uint" });
+        assertEq(_getNonceFromEnv({ safe: testSafe, defaultEnvVar: defaultEnvVar }), 42);
+    }
+
+    /// @notice Tests that a malformed address-specific override reverts even when a valid fallback is set.
     function test_getNonce_invalidAddressOverride_reverts() external {
-        (address testSafe, string memory envVar) = _etchSafeWithNonce("getNonce-invalid", 7);
-        vm.setEnv({ name: envVar, value: "not-a-uint" });
-        vm.expectRevert();
-        this.getNonceForTest(testSafe);
+        (address testSafe, string memory addrEnvVar, string memory defaultEnvVar) =
+            _etchSafeWithNonce("getNonce-addr-invalid", 7);
+        vm.setEnv({ name: addrEnvVar, value: "not-a-uint" });
+        _assertRevertsInvalidEnvUint(testSafe, defaultEnvVar, addrEnvVar);
+
+        vm.setEnv({ name: defaultEnvVar, value: "19" });
+        _assertRevertsInvalidEnvUint(testSafe, defaultEnvVar, addrEnvVar);
+    }
+
+    /// @notice Tests that a malformed fallback override reverts when the address-specific override is unset or empty.
+    function test_getNonce_invalidDefaultOverride_reverts() external {
+        (address testSafe, string memory addrEnvVar, string memory defaultEnvVar) =
+            _etchSafeWithNonce("getNonce-default-invalid", 7);
+        vm.setEnv({ name: defaultEnvVar, value: "not-a-uint" });
+        _assertRevertsInvalidEnvUint(testSafe, defaultEnvVar, defaultEnvVar);
+
+        vm.setEnv({ name: addrEnvVar, value: "" });
+        _assertRevertsInvalidEnvUint(testSafe, defaultEnvVar, defaultEnvVar);
     }
 }
 

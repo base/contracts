@@ -755,14 +755,21 @@ abstract contract MultisigScript is Script {
     //   2. If it is set and non-empty, we parse and use it as the nonce override for the safe.
     //   3. Otherwise, we do the same for the SAFE_NONCE env var.
     //   4. Otherwise we fallback to the safe's current nonce (no override).
-    function _getNonce(address safe) internal view virtual returns (uint256 nonce) {
+    function _getNonce(address safe) internal view virtual returns (uint256) {
+        return _getNonceFromEnv({ safe: safe, defaultEnvVar: "SAFE_NONCE" });
+    }
+
+    /// @notice Resolves the nonce for `safe` from `SAFE_NONCE_{UPPERCASE_SAFE_ADDRESS}`, then `defaultEnvVar`, then
+    /// onchain.
+    function _getNonceFromEnv(address safe, string memory defaultEnvVar) internal view returns (uint256) {
         uint256 safeNonce = IGnosisSafe(safe).nonce();
         string memory envVarName = string.concat("SAFE_NONCE_", vm.toUppercase({ input: vm.toString({ value: safe }) }));
 
+        uint256 nonce;
         if (bytes(vm.envOr({ name: envVarName, defaultValue: string("") })).length > 0) {
             nonce = vm.envUint({ name: envVarName });
-        } else if (bytes(vm.envOr({ name: "SAFE_NONCE", defaultValue: string("") })).length > 0) {
-            nonce = vm.envUint({ name: "SAFE_NONCE" });
+        } else if (bytes(vm.envOr({ name: defaultEnvVar, defaultValue: string("") })).length > 0) {
+            nonce = vm.envUint({ name: defaultEnvVar });
         } else {
             nonce = safeNonce;
         }
@@ -771,6 +778,8 @@ abstract contract MultisigScript is Script {
         if (nonce != safeNonce) {
             console.log("Overriding nonce for safe %s: %d -> %d", safe, safeNonce, nonce);
         }
+
+        return nonce;
     }
 
     /// @notice Returns the result of `encodeTransactionData` function from the given safe for the given call.
