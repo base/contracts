@@ -104,6 +104,19 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "version",
+    "outputs": [
+      {
+        "internalType": "string",
+        "name": "",
+        "type": "string"
+      }
+    ],
+    "stateMutability": "pure",
+    "type": "function"
+  },
+  {
     "anonymous": false,
     "inputs": [
       {
@@ -190,5 +203,40 @@
     ],
     "name": "SentProfit",
     "type": "event"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_ArrayLengthMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_EmptySystemAddresses",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_NotProxyAdmin",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_TooManySystemAddresses",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_ZeroProfitWallet",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_ZeroSystemAddress",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_ZeroTargetBalance",
+    "type": "error"
   }
 ]
