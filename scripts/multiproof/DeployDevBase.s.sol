@@ -52,8 +52,9 @@ abstract contract DeployDevBase is Script {
         vm.startBroadcast();
 
         _deployInfrastructure(gameType);
-        _deployTEEContracts(gameType);
+        _deployTEEContracts();
         _deployAggregateVerifier(gameType);
+        _initializeTEERegistry(gameType);
 
         vm.stopBroadcast();
 
@@ -82,7 +83,14 @@ abstract contract DeployDevBase is Script {
         );
     }
 
-    function _deployTEEContracts(GameType gameType) internal {
+    function _deployTEEContracts() internal {
+        Proxy teeProxy = new Proxy(msg.sender);
+        teeProverRegistryProxy = address(teeProxy);
+
+        teeVerifier = address(new TEEVerifier(TEEProverRegistry(teeProverRegistryProxy), mockAnchorRegistry));
+    }
+
+    function _initializeTEERegistry(GameType gameType) internal {
         address owner = cfg.finalSystemOwner();
         address teeRegistryImpl = _deployTEERegistryImpl();
 
@@ -90,14 +98,11 @@ abstract contract DeployDevBase is Script {
         initialProposers[0] = cfg.teeProposer();
         initialProposers[1] = cfg.teeChallenger();
 
-        Proxy teeProxy = new Proxy(msg.sender);
+        Proxy teeProxy = Proxy(payable(teeProverRegistryProxy));
         teeProxy.upgradeToAndCall(
-            teeRegistryImpl, abi.encodeCall(TEEProverRegistry.initialize, (owner, owner, initialProposers, gameType))
+            teeRegistryImpl, abi.encodeCall(TEEProverRegistry.initialize, (owner, initialProposers, gameType))
         );
-        teeProxy.changeAdmin(address(0xdead));
-        teeProverRegistryProxy = address(teeProxy);
-
-        teeVerifier = address(new TEEVerifier(TEEProverRegistry(teeProverRegistryProxy), mockAnchorRegistry));
+        teeProxy.changeAdmin(address(proxyAdmin));
     }
 
     function _deployAggregateVerifier(GameType gameType) internal {

@@ -20,10 +20,11 @@ contract DevTEEProverRegistry is TEEProverRegistry {
     { }
 
     /// @notice Registers a signer and image hash without attestation verification.
-    /// @dev Only callable by owner. For development/testing use only.
+    /// @dev Only callable by ProxyAdmin owner. For development/testing use only.
     /// @param signer The address of the signer to register.
     /// @param imageHash The TEE image hash to associate with this signer.
-    function addDevSigner(address signer, bytes32 imageHash) external onlyOwner {
+    function addDevSigner(address signer, bytes32 imageHash) external {
+        _assertOnlyProxyAdminOwner();
         isRegisteredSigner[signer] = true;
         signerImageHash[signer] = imageHash;
         _registeredSigners.add(signer);

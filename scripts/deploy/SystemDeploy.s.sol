@@ -720,24 +720,6 @@ contract SystemDeploy is Script {
 
         output_.teeProverRegistryProxy =
             TEEProverRegistry(_deployProxy(_opChainInput, _output.opChainProxyAdmin, "TEEProverRegistry"));
-        address[] memory initialProposers = new address[](2);
-        initialProposers[0] = _input.teeProposer;
-        initialProposers[1] = _input.teeChallenger;
-        _upgradeToAndCall(
-            _output.opChainProxyAdmin,
-            address(output_.teeProverRegistryProxy),
-            address(output_.teeProverRegistryImpl),
-            abi.encodeCall(
-                TEEProverRegistry.initialize,
-                (
-                    _opChainInput.roles.opChainProxyAdminOwner,
-                    _opChainInput.roles.opChainProxyAdminOwner,
-                    initialProposers,
-                    gameType
-                )
-            )
-        );
-
         vm.broadcast(msg.sender);
         output_.teeVerifier =
             IVerifier(address(new TEEVerifier(output_.teeProverRegistryProxy, _output.anchorStateRegistryProxy)));
@@ -769,6 +751,18 @@ contract SystemDeploy is Script {
 
         vm.broadcast(msg.sender);
         _output.disputeGameFactoryProxy.setImplementation(gameType, IDisputeGame(address(output_.aggregateVerifier)));
+
+        address[] memory initialProposers = new address[](2);
+        initialProposers[0] = _input.teeProposer;
+        initialProposers[1] = _input.teeChallenger;
+        _upgradeToAndCall(
+            _output.opChainProxyAdmin,
+            address(output_.teeProverRegistryProxy),
+            address(output_.teeProverRegistryImpl),
+            abi.encodeCall(
+                TEEProverRegistry.initialize, (_opChainInput.roles.opChainProxyAdminOwner, initialProposers, gameType)
+            )
+        );
 
         vm.label(address(output_.teeProverRegistryImpl), "TEEProverRegistryImpl");
         vm.label(address(output_.teeProverRegistryProxy), "TEEProverRegistryProxy");

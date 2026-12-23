@@ -3,11 +3,12 @@ pragma solidity 0.8.15;
 
 import { CborDecode, CborElement, LibCborElement } from "lib/nitro-validator/src/CborDecode.sol";
 
+import { Initializable } from "lib/openzeppelin-contracts/contracts/proxy/utils/Initializable.sol";
 import { EnumerableSetLib } from "src/vendor/EnumerableSetLib.sol";
 import { IDisputeGameFactory } from "interfaces/L1/proofs/IDisputeGameFactory.sol";
 import { INitroValidator } from "interfaces/L1/proofs/tee/INitroValidator.sol";
 import { ISemver } from "interfaces/universal/ISemver.sol";
-import { OwnableManagedUpgradeable } from "src/universal/OwnableManagedUpgradeable.sol";
+import { ProxyAdminOwnedBase } from "src/universal/ProxyAdminOwnedBase.sol";
 import { GameType } from "src/libraries/bridge/Types.sol";
 
 /// @title TEEProverRegistry
@@ -19,7 +20,7 @@ import { GameType } from "src/libraries/bridge/Types.sol";
 ///      time in TEEVerifier, which checks signerImageHash against the AggregateVerifier's
 ///      TEE_IMAGE_HASH.
 /// @custom:proxied true
-contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
+contract TEEProverRegistry is ProxyAdminOwnedBase, Initializable, ISemver {
     using CborDecode for bytes;
     using EnumerableSetLib for EnumerableSetLib.AddressSet;
     using LibCborElement for CborElement;
@@ -41,8 +42,20 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
     /// @notice The DisputeGameFactory used to look up the current AggregateVerifier and its TEE_IMAGE_HASH.
     IDisputeGameFactory public immutable DISPUTE_GAME_FACTORY;
 
+    /// @notice Storage gap replacing ContextUpgradeable.__gap (slots 1-50).
+    uint256[50] private spacer_1_0_1600;
+
+    /// @notice Storage spacer replacing OwnableManagedUpgradeable._owner (slot 51).
+    address private spacer_51_0_20;
+
+    /// @notice Address authorized alongside the ProxyAdmin owner to register/deregister signers and update manager.
+    address public manager;
+
+    /// @notice Storage gap replacing OwnableManagedUpgradeable.__gap (slots 53-100).
+    uint256[48] private spacer_53_0_1536;
+
     /// @notice The game type used to look up the AggregateVerifier in the factory.
-    /// @dev Owner-settable to support game type migrations.
+    /// @dev ProxyAdmin owner-settable to support game type migrations.
     GameType public gameType;
 
     /// @notice Mapping of whether a signer address is registered.
@@ -76,6 +89,9 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
     /// @notice Emitted when the game type is updated.
     event GameTypeUpdated(GameType gameType);
 
+    /// @notice Emitted when management is transferred.
+    event ManagementTransferred(address indexed previousManager, address indexed newManager);
+
     /// @notice Thrown when the attestation document is too old.
     error AttestationTooOld();
 
@@ -103,6 +119,12 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
     /// @notice Thrown when setting a game type whose AggregateVerifier has no TEE_IMAGE_HASH.
     error InvalidGameType();
 
+    /// @notice Thrown when the caller is neither the ProxyAdmin owner nor the manager.
+    error TEEProverRegistry_NotOwnerOrManager();
+
+    /// @notice Thrown when setting the manager to the zero address.
+    error TEEProverRegistry_InvalidManager();
+
     constructor(INitroValidator nitroValidator, IDisputeGameFactory factory) {
         if (address(nitroValidator) == address(0)) revert NitroValidatorNotSet();
         if (address(factory) == address(0)) revert DisputeGameFactoryNotSet();
@@ -111,10 +133,59 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
         _disableInitializers();
     }
 
+    /// @notice Initializes the contract with manager, proposers, and game type.
+    /// @param initialManager The initial manager address.
+    /// @param initialProposers Array of initial proposer addresses (zero addresses are skipped).
+    /// @param gameType_ The game type for the AggregateVerifier.
+    function initialize(
+        address initialManager,
+        address[] memory initialProposers,
+        GameType gameType_
+    )
+        external
+        initializer
+    {
+        _assertOnlyProxyAdminOrProxyAdminOwner();
+        if (_getExpectedImageHash(gameType_) == bytes32(0)) revert InvalidGameType();
+        if (initialManager == address(0)) revert TEEProverRegistry_InvalidManager();
+
+        manager = initialManager;
+        emit ManagementTransferred(address(0), initialManager);
+
+        gameType = gameType_;
+        emit GameTypeUpdated(gameType_);
+
+        for (uint256 i = 0; i < initialProposers.length; i++) {
+            if (initialProposers[i] != address(0)) {
+                isValidProposer[initialProposers[i]] = true;
+                emit ProposerSet(initialProposers[i], true);
+            }
+        }
+    }
+
+    /// @notice Transfers management of the contract to a new account.
+    /// @param newManager The new manager address.
+    function transferManagement(address newManager) external {
+        _assertOnlyOwnerOrManager();
+        if (newManager == address(0)) revert TEEProverRegistry_InvalidManager();
+        address previousManager = manager;
+        manager = newManager;
+        emit ManagementTransferred(previousManager, newManager);
+    }
+
+    /// @notice Renounces management of the contract, setting manager to the zero address.
+    function renounceManagement() external {
+        _assertOnlyOwnerOrManager();
+        address previousManager = manager;
+        manager = address(0);
+        emit ManagementTransferred(previousManager, address(0));
+    }
+
     /// @notice Sets the proposer address.
     /// @param proposer The proposer address.
     /// @param isValid Whether the proposer is valid.
-    function setProposer(address proposer, bool isValid) external onlyOwner {
+    function setProposer(address proposer, bool isValid) external {
+        _assertOnlyProxyAdminOwner();
         isValidProposer[proposer] = isValid;
         emit ProposerSet(proposer, isValid);
     }
@@ -122,7 +193,8 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
     /// @notice Updates the game type used to look up the AggregateVerifier.
     /// @dev Validates that the new game type has an AggregateVerifier with a non-zero TEE_IMAGE_HASH.
     /// @param gameType_ The new game type ID.
-    function setGameType(GameType gameType_) external onlyOwner {
+    function setGameType(GameType gameType_) external {
+        _assertOnlyProxyAdminOwner();
         if (_getExpectedImageHash(gameType_) == bytes32(0)) revert InvalidGameType();
         gameType = gameType_;
         emit GameTypeUpdated(gameType_);
@@ -141,14 +213,8 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
     /// @param attestationTbs The COSE Sign1 to-be-signed bytes.
     /// @param signature The 96-byte P-384 attestation signature.
     /// @param hints Offchain inverse hints for the attestation signature.
-    function registerSigner(
-        bytes calldata attestationTbs,
-        bytes calldata signature,
-        bytes calldata hints
-    )
-        external
-        onlyOwnerOrManager
-    {
+    function registerSigner(bytes calldata attestationTbs, bytes calldata signature, bytes calldata hints) external {
+        _assertOnlyOwnerOrManager();
         // The validator returns offsets into the TBS; copy it once for the memory-only CBOR helpers below.
         bytes memory tbs = attestationTbs;
         INitroValidator.Ptrs memory ptrs = NITRO_VALIDATOR.validateAttestationWithHints(tbs, signature, hints);
@@ -184,7 +250,8 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
 
     /// @notice Deregisters a signer.
     /// @param signer The address of the signer to deregister.
-    function deregisterSigner(address signer) external onlyOwnerOrManager {
+    function deregisterSigner(address signer) external {
+        _assertOnlyOwnerOrManager();
         delete isRegisteredSigner[signer];
         delete signerImageHash[signer];
         _registeredSigners.remove(signer);
@@ -215,40 +282,21 @@ contract TEEProverRegistry is OwnableManagedUpgradeable, ISemver {
         return _getExpectedImageHash(gameType);
     }
 
-    /// @notice Initializes the contract with owner, manager, proposers, and game type.
-    /// @param initialOwner The initial owner address.
-    /// @param initialManager The initial manager address.
-    /// @param initialProposers Array of initial proposer addresses (zero addresses are skipped).
-    /// @param gameType_ The game type for the AggregateVerifier.
-    function initialize(
-        address initialOwner,
-        address initialManager,
-        address[] memory initialProposers,
-        GameType gameType_
-    )
-        public
-        initializer
-    {
-        __OwnableManaged_init();
-        transferOwnership(initialOwner);
-        transferManagement(initialManager);
-        gameType = gameType_;
-        for (uint256 i = 0; i < initialProposers.length; i++) {
-            if (initialProposers[i] != address(0)) {
-                isValidProposer[initialProposers[i]] = true;
-                emit ProposerSet(initialProposers[i], true);
-            }
+    /// @notice Semantic version.
+    /// @custom:semver 0.7.0
+    function version() public pure virtual returns (string memory) {
+        return "0.7.0";
+    }
+
+    /// @dev Reverts if the caller is neither the ProxyAdmin owner nor the manager.
+    function _assertOnlyOwnerOrManager() private view {
+        if (msg.sender != proxyAdminOwner() && (manager == address(0) || msg.sender != manager)) {
+            revert TEEProverRegistry_NotOwnerOrManager();
         }
     }
 
-    /// @notice Semantic version.
-    /// @custom:semver 0.6.2
-    function version() public pure virtual returns (string memory) {
-        return "0.6.2";
-    }
-
     /// @dev Reads TEE_IMAGE_HASH from the AggregateVerifier registered in the factory.
-    function _getExpectedImageHash(GameType gameType_) internal view returns (bytes32) {
+    function _getExpectedImageHash(GameType gameType_) private view returns (bytes32) {
         address impl = address(DISPUTE_GAME_FACTORY.gameImpls(gameType_));
         // AggregateVerifier.TEE_IMAGE_HASH() selector
         (bool success, bytes memory data) = impl.staticcall(abi.encodeWithSignature("TEE_IMAGE_HASH()"));

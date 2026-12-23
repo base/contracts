@@ -15,28 +15,28 @@
   },
   {
     "bytes": "1600",
-    "label": "__gap",
+    "label": "spacer_1_0_1600",
     "offset": 0,
     "slot": "1",
     "type": "uint256[50]"
   },
   {
     "bytes": "20",
-    "label": "_owner",
+    "label": "spacer_51_0_20",
     "offset": 0,
     "slot": "51",
     "type": "address"
   },
   {
     "bytes": "20",
-    "label": "_manager",
+    "label": "manager",
     "offset": 0,
     "slot": "52",
     "type": "address"
   },
   {
     "bytes": "1536",
-    "label": "__gap",
+    "label": "spacer_53_0_1536",
     "offset": 0,
     "slot": "53",
     "type": "uint256[48]"

@@ -11,6 +11,7 @@ import { SystemDeployAssertions } from "test/deploy/SystemDeployAssertions.sol";
 import { ISP1Verifier } from "interfaces/L1/proofs/zk/ISP1Verifier.sol";
 import { INitroValidator } from "interfaces/L1/proofs/tee/INitroValidator.sol";
 import { IProtocolVersions } from "interfaces/L1/IProtocolVersions.sol";
+import { IProxyAdminOwnedBase } from "interfaces/L1/IProxyAdminOwnedBase.sol";
 import { ISystemConfig } from "interfaces/L1/ISystemConfig.sol";
 import { SystemConfig } from "src/L1/SystemConfig.sol";
 import { AggregateVerifier } from "src/L1/proofs/AggregateVerifier.sol";
@@ -335,15 +336,17 @@ contract SystemDeploy_Test is Test, SystemDeployAssertions {
         assertEq(EIP1967Helper.getImplementation(proxy), impl, "implementation");
 
         assertEq(uint8(uint256(vm.load(impl, bytes32(0)))), type(uint8).max, "impl _initialized");
-        assertEq(TEEProverRegistry(impl).owner(), address(0), "impl owner");
         assertEq(TEEProverRegistry(impl).manager(), address(0), "impl manager");
         assertEq(uint8(uint256(vm.load(proxy, bytes32(0)))), 1, "proxy _initialized");
 
-        vm.expectRevert("Initializable: contract is already initialized");
-        TEEProverRegistry(impl).initialize(owner, owner, new address[](0), GameType.wrap(0));
+        vm.expectRevert(IProxyAdminOwnedBase.ProxyAdminOwnedBase_NotResolvedDelegateProxy.selector);
+        TEEProverRegistry(impl).proxyAdminOwner();
 
         vm.expectRevert("Initializable: contract is already initialized");
-        TEEProverRegistry(proxy).initialize(owner, owner, new address[](0), GameType.wrap(0));
+        TEEProverRegistry(impl).initialize(owner, new address[](0), GameType.wrap(0));
+
+        vm.expectRevert("Initializable: contract is already initialized");
+        TEEProverRegistry(proxy).initialize(owner, new address[](0), GameType.wrap(0));
     }
 
     /// @notice Returns a deploy input for a second chain that reuses the implementations of a completed deploy.
@@ -427,7 +430,9 @@ contract SystemDeploy_Test is Test, SystemDeployAssertions {
         );
 
         TEEProverRegistry teeProverRegistry = TEEProverRegistry(teeProverRegistryProxyAddr);
-        assertEq(teeProverRegistry.owner(), _input.opChainInput.roles.opChainProxyAdminOwner, "tee registry owner");
+        assertEq(
+            teeProverRegistry.proxyAdminOwner(), _input.opChainInput.roles.opChainProxyAdminOwner, "tee registry owner"
+        );
         assertEq(teeProverRegistry.manager(), _input.opChainInput.roles.opChainProxyAdminOwner, "tee registry manager");
         assertTrue(teeProverRegistry.isValidProposer(_input.implementationsInput.teeProposer), "tee proposer");
         assertTrue(teeProverRegistry.isValidProposer(_input.implementationsInput.teeChallenger), "tee challenger");

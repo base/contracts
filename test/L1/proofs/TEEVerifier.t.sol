@@ -4,6 +4,7 @@ pragma solidity 0.8.15;
 import { Test } from "lib/forge-std/src/Test.sol";
 
 import { Proxy } from "src/universal/Proxy.sol";
+import { ProxyAdmin } from "src/universal/ProxyAdmin.sol";
 
 import { IAnchorStateRegistry } from "interfaces/L1/proofs/IAnchorStateRegistry.sol";
 import { IDisputeGameFactory } from "interfaces/L1/proofs/IDisputeGameFactory.sol";
@@ -61,14 +62,12 @@ contract TEEVerifierTest is Test {
             factory: IDisputeGameFactory(address(mockFactory))
         });
 
-        address proxyAdmin = makeAddr("proxy-admin");
-        Proxy proxy = new Proxy(proxyAdmin);
-        vm.prank(proxyAdmin);
-        proxy.upgradeToAndCall(
+        ProxyAdmin proxyAdmin = new ProxyAdmin(address(this));
+        Proxy proxy = new Proxy(address(proxyAdmin));
+        proxyAdmin.upgradeAndCall(
+            payable(address(proxy)),
             address(impl),
-            abi.encodeCall(
-                TEEProverRegistry.initialize, (address(this), address(this), new address[](0), TEST_GAME_TYPE)
-            )
+            abi.encodeCall(TEEProverRegistry.initialize, (address(this), new address[](0), TEST_GAME_TYPE))
         );
 
         teeProverRegistry = DevTEEProverRegistry(address(proxy));

@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.0;
 
+import { IProxyAdminOwnedBase } from "interfaces/L1/IProxyAdminOwnedBase.sol";
 import { IDisputeGameFactory } from "interfaces/L1/proofs/IDisputeGameFactory.sol";
 import { INitroValidator } from "interfaces/L1/proofs/tee/INitroValidator.sol";
+import { ISemver } from "interfaces/universal/ISemver.sol";
 import { GameType } from "src/libraries/bridge/Types.sol";
 
-interface ITEEProverRegistry {
+interface ITEEProverRegistry is IProxyAdminOwnedBase, ISemver {
     event SignerRegistered(address indexed signer);
     event SignerDeregistered(address indexed signer);
     event ProposerSet(address indexed proposer, bool isValid);
     event GameTypeUpdated(GameType gameType);
-    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
     event ManagementTransferred(address indexed previousManager, address indexed newManager);
     event Initialized(uint8 version);
 
@@ -23,6 +24,8 @@ interface ITEEProverRegistry {
     error DisputeGameFactoryNotSet();
     error ImageHashReadFailed();
     error InvalidGameType();
+    error TEEProverRegistry_NotOwnerOrManager();
+    error TEEProverRegistry_InvalidManager();
 
     function __constructor__(INitroValidator nitroValidator, IDisputeGameFactory factory) external;
 
@@ -33,12 +36,9 @@ interface ITEEProverRegistry {
     function isRegisteredSigner(address) external view returns (bool);
     function signerImageHash(address) external view returns (bytes32);
     function isValidProposer(address) external view returns (bool);
-    function owner() external view returns (address);
     function manager() external view returns (address);
 
-    function transferOwnership(address newOwner) external;
     function transferManagement(address newManager) external;
-    function renounceOwnership() external;
     function renounceManagement() external;
     function setProposer(address proposer, bool isValid) external;
     function setGameType(GameType gameType_) external;
@@ -47,12 +47,5 @@ interface ITEEProverRegistry {
     function isValidSigner(address signer) external view returns (bool);
     function getRegisteredSigners() external view returns (address[] memory);
     function getExpectedImageHash() external view returns (bytes32);
-    function initialize(
-        address initialOwner,
-        address initialManager,
-        address[] memory initialProposers,
-        GameType gameType_
-    )
-        external;
-    function version() external pure returns (string memory);
+    function initialize(address initialManager, address[] memory initialProposers, GameType gameType_) external;
 }
