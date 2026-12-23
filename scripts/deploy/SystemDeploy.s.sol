@@ -140,11 +140,7 @@ contract SystemDeploy is Script {
     /// @notice Deploys a fresh OP Stack from the active deploy config.
     function run() public {
         console.log("Deploying a fresh OP Stack");
-        _runConfigured();
-    }
-
-    function _runConfigured() internal returns (DeployOutput memory output_) {
-        output_ = deploy(_deployInput());
+        deploy(_deployInput());
 
         vm.startPrank(ISystemConfig(artifacts.mustGetAddress("SystemConfigProxy")).guardian());
         IAnchorStateRegistry(artifacts.mustGetAddress("AnchorStateRegistryProxy"))

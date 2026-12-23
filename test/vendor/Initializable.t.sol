@@ -261,6 +261,7 @@ contract Initializer_Test is CommonTest {
         if (address(teeProverRegistry) == address(0)) {
             excludes[j++] = "src/L1/proofs/tee/TEEProverRegistry.sol";
         }
+        assertEq(j, excludes.length);
 
         // Get all contract names in the src directory, minus the excluded contracts.
         string[] memory contractNames = ForgeArtifacts.getContractNames("src/*", excludes);
