@@ -16,12 +16,6 @@ abstract contract Predeploys_TestInit is CommonTest {
     /// Internal helpers
     //////////////////////////////////////////////////////
 
-    /// @notice Returns true if the address is a predeploy that has a different code in the
-    ///         interop mode.
-    function _interopCodeDiffer(address _addr) internal pure returns (bool) {
-        return _addr == Predeploys.L1_BLOCK_ATTRIBUTES || _addr == Predeploys.L2_STANDARD_BRIDGE;
-    }
-
     /// @notice Returns true if the predeploy is initializable and uses OpenZeppelin v4 storage pattern.
     ///         These contracts have _initialized in the regular storage layout.
     function _isInitializableV4(address _addr) internal pure returns (bool) {
@@ -91,7 +85,7 @@ abstract contract Predeploys_TestInit is CommonTest {
                 string.concat("Implementation mismatch for ", vm.toString(addr))
             );
             assertNotEq(implAddr.code.length, 0, "predeploy implementation account must have code");
-            if (!_usesImmutables(addr) && !_interopCodeDiffer(addr)) {
+            if (!_usesImmutables(addr)) {
                 // can't check bytecode if it's modified with immutables in genesis.
                 assertEq(implAddr.code, supposedCode, "proxy implementation contract should match contract source");
             }

@@ -115,7 +115,7 @@ contract DelayedWETH_Withdraw_Test is DelayedWETH_TestBase {
         vm.warp(block.timestamp + delayedWeth.delay() - 1);
     }
 
-    function _pauseSuperchain() internal {
+    function _pauseSystem() internal {
         vm.prank(systemConfig.guardian());
         systemConfig.pause();
     }
@@ -171,7 +171,7 @@ contract DelayedWETH_Withdraw_Test is DelayedWETH_TestBase {
 
     /// @notice Tests that withdrawing while paused fails.
     function test_withdraw_whenPaused_fails() public {
-        _pauseSuperchain();
+        _pauseSystem();
 
         vm.expectRevert("DelayedWETH: contract is paused");
         vm.prank(alice);
@@ -223,7 +223,7 @@ contract DelayedWETH_Withdraw_Test is DelayedWETH_TestBase {
 
     /// @notice Tests that withdrawing while paused fails.
     function test_withdraw_withdrawFromWhenPaused_fails() public {
-        _pauseSuperchain();
+        _pauseSystem();
 
         vm.expectRevert("DelayedWETH: contract is paused");
         vm.prank(alice);

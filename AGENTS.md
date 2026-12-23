@@ -74,7 +74,7 @@ Type declarations → Constants → Immutables → State variables → Events �
 
 ## Adding a new `Initializable` contract
 
-Standard deploy-script-backed `src/` contracts with `initialize()` must be accounted for in the repo-wide reinitialization test that scans `src/` via FFI. The test has explicit exclusions for categories such as L2/predeploys, periphery, and contracts with custom initialization state.
+Standard deploy-script-backed `src/` contracts with `initialize()` must be accounted for in the repo-wide reinitialization test that scans `src/` via FFI. The test has explicit exclusions for categories such as L2/predeploys and contracts with custom initialization state.
 
 - **Deployed via the standard deploy script**: add both `<Name>Impl` and `<Name>Proxy` entries. Proxy address comes from the shared test setup; impl address via the EIP-1967 implementation-slot helper on the proxy.
 - **Not yet in the deploy script**: add the source path to the excludes list (fixed capacity — mind the array size) with a comment.
