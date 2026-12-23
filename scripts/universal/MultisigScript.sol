@@ -752,28 +752,34 @@ abstract contract MultisigScript is Script {
     // The process for determining a nonce override is as follows:
     //   1. We look for an env var of the name SAFE_NONCE_{UPPERCASE_SAFE_ADDRESS}. For example,
     //      SAFE_NONCE_0X6DF4742A3C28790E63FE933F7D108FE9FCE51EA4.
-    //   2. If it exists, we use it as the nonce override for the safe.
-    //   3. If it does not exist, we do the same for the SAFE_NONCE env var.
+    //   2. If it is set and non-empty, we parse and use it as the nonce override for the safe.
+    //   3. Otherwise, we do the same for the SAFE_NONCE env var.
     //   4. Otherwise we fallback to the safe's current nonce (no override).
-    function _getNonce(address safe) internal view virtual returns (uint256 nonce) {
+    function _getNonce(address safe) internal view virtual returns (uint256) {
+        return _getNonceFromEnv({ safe: safe, defaultEnvVar: "SAFE_NONCE" });
+    }
+
+    /// @notice Resolves the nonce for `safe` from `SAFE_NONCE_{UPPERCASE_SAFE_ADDRESS}`, then `defaultEnvVar`, then
+    /// onchain.
+    function _getNonceFromEnv(address safe, string memory defaultEnvVar) internal view returns (uint256) {
         uint256 safeNonce = IGnosisSafe(safe).nonce();
-        nonce = safeNonce;
-
-        // first try SAFE_NONCE
-        try vm.envUint({ name: "SAFE_NONCE" }) {
-            nonce = vm.envUint({ name: "SAFE_NONCE" });
-        } catch { }
-
-        // then try SAFE_NONCE_{UPPERCASE_SAFE_ADDRESS}
         string memory envVarName = string.concat("SAFE_NONCE_", vm.toUppercase({ input: vm.toString({ value: safe }) }));
-        try vm.envUint({ name: envVarName }) {
+
+        uint256 nonce;
+        if (bytes(vm.envOr({ name: envVarName, defaultValue: string("") })).length > 0) {
             nonce = vm.envUint({ name: envVarName });
-        } catch { }
+        } else if (bytes(vm.envOr({ name: defaultEnvVar, defaultValue: string("") })).length > 0) {
+            nonce = vm.envUint({ name: defaultEnvVar });
+        } else {
+            nonce = safeNonce;
+        }
 
         // print if any override
         if (nonce != safeNonce) {
             console.log("Overriding nonce for safe %s: %d -> %d", safe, safeNonce, nonce);
         }
+
+        return nonce;
     }
 
     /// @notice Returns the result of `encodeTransactionData` function from the given safe for the given call.
