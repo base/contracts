@@ -9,6 +9,8 @@ import { Sha2Ext } from "lib/nitro-validator/src/Sha2Ext.sol";
 import { Test } from "lib/forge-std/src/Test.sol";
 
 import { Proxy } from "src/universal/Proxy.sol";
+import { ProxyAdmin } from "src/universal/ProxyAdmin.sol";
+import { IProxyAdminOwnedBase } from "interfaces/L1/IProxyAdminOwnedBase.sol";
 
 import { IDisputeGameFactory } from "interfaces/L1/proofs/IDisputeGameFactory.sol";
 import { INitroValidator } from "interfaces/L1/proofs/tee/INitroValidator.sol";
@@ -71,7 +73,8 @@ contract TEEProverRegistryTest is Test {
 
     address public owner;
     address public manager;
-    address public proxyAdmin;
+    ProxyAdmin public proxyAdmin;
+    address public proxyAdminOwner;
     address public unauthorized;
 
     bytes32 public constant TEST_IMAGE_HASH = keccak256("test-image-hash");
@@ -89,6 +92,7 @@ contract TEEProverRegistryTest is Test {
     function setUp() public {
         owner = makeAddr("owner");
         manager = makeAddr("manager");
+        proxyAdminOwner = makeAddr("proxy-admin-owner");
         unauthorized = makeAddr("unauthorized");
 
         teeProverRegistry = _deployRegistry(new address[](0), TEST_GAME_TYPE);
@@ -103,14 +107,29 @@ contract TEEProverRegistryTest is Test {
             nitroValidator: INitroValidator(address(nitroValidator)), factory: IDisputeGameFactory(address(factory))
         });
 
-        proxyAdmin = makeAddr("proxy-admin");
-        Proxy proxy = new Proxy(proxyAdmin);
-        vm.prank(proxyAdmin);
-        proxy.upgradeToAndCall(
-            address(impl), abi.encodeCall(TEEProverRegistry.initialize, (owner, manager, proposers, gameType))
+        proxyAdmin = new ProxyAdmin(proxyAdminOwner);
+        Proxy proxy = new Proxy(address(proxyAdmin));
+        vm.prank(proxyAdminOwner);
+        proxyAdmin.upgradeAndCall(
+            payable(address(proxy)),
+            address(impl),
+            abi.encodeCall(TEEProverRegistry.initialize, (owner, manager, proposers, gameType))
         );
 
         return DevTEEProverRegistry(address(proxy));
+    }
+
+    function _deployUninitializedProxy() internal returns (TEEProverRegistry) {
+        DevTEEProverRegistry impl = new DevTEEProverRegistry({
+            nitroValidator: INitroValidator(address(teeProverRegistry.NITRO_VALIDATOR())),
+            factory: teeProverRegistry.DISPUTE_GAME_FACTORY()
+        });
+
+        Proxy proxy = new Proxy(address(proxyAdmin));
+        vm.prank(proxyAdminOwner);
+        proxyAdmin.upgrade(payable(address(proxy)), address(impl));
+
+        return TEEProverRegistry(address(proxy));
     }
 
     function _addDevSigner(address signer) internal {
@@ -163,9 +182,33 @@ contract TEEProverRegistryTest is Test {
         impl.initialize(owner, manager, new address[](0), TEST_GAME_TYPE);
     }
 
+    function test_initialize_proxyAdminOwner_succeeds() public {
+        TEEProverRegistry proxy = _deployUninitializedProxy();
+
+        vm.prank(proxyAdminOwner);
+        proxy.initialize(owner, manager, new address[](0), TEST_GAME_TYPE);
+
+        assertEq(proxy.owner(), owner);
+        assertEq(proxy.manager(), manager);
+        assertEq(GameType.unwrap(proxy.gameType()), GameType.unwrap(TEST_GAME_TYPE));
+        assertEq(address(proxy.proxyAdmin()), address(proxyAdmin));
+        assertEq(proxy.proxyAdminOwner(), proxyAdminOwner);
+    }
+
+    function testFuzz_initialize_notProxyAdminOrProxyAdminOwner_reverts(address _caller) public {
+        TEEProverRegistry proxy = _deployUninitializedProxy();
+
+        vm.assume(_caller != address(proxyAdmin) && _caller != proxyAdminOwner && _caller != address(0));
+        vm.prank(_caller);
+        vm.expectRevert(IProxyAdminOwnedBase.ProxyAdminOwnedBase_NotProxyAdminOrProxyAdminOwner.selector);
+        proxy.initialize(owner, manager, new address[](0), TEST_GAME_TYPE);
+    }
+
     function testInitialization() public view {
         assertEq(teeProverRegistry.owner(), owner);
         assertEq(teeProverRegistry.manager(), manager);
+        assertEq(address(teeProverRegistry.proxyAdmin()), address(proxyAdmin));
+        assertEq(teeProverRegistry.proxyAdminOwner(), proxyAdminOwner);
         assertEq(teeProverRegistry.version(), "0.6.2");
     }
 
@@ -522,8 +565,8 @@ contract TEEProverRegistryTest is Test {
             nitroValidator: INitroValidator(address(nitroValidator)), factory: teeProverRegistry.DISPUTE_GAME_FACTORY()
         });
 
-        vm.prank(proxyAdmin);
-        Proxy(payable(address(teeProverRegistry))).upgradeTo(address(newImpl));
+        vm.prank(proxyAdminOwner);
+        proxyAdmin.upgrade(payable(address(teeProverRegistry)), address(newImpl));
 
         TEEProverRegistry upgraded = TEEProverRegistry(address(teeProverRegistry));
         assertEq(upgraded.owner(), owner);
