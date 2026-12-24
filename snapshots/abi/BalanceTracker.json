@@ -41,6 +41,19 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "initVersion",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "address payable[]",
@@ -101,6 +114,19 @@
       }
     ],
     "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "version",
+    "outputs": [
+      {
+        "internalType": "string",
+        "name": "",
+        "type": "string"
+      }
+    ],
+    "stateMutability": "pure",
     "type": "function"
   },
   {
@@ -190,5 +216,45 @@
     ],
     "name": "SentProfit",
     "type": "event"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_ArrayLengthMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_EmptySystemAddresses",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_NotProxyAdmin",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_TooManySystemAddresses",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_ZeroProfitWallet",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_ZeroSystemAddress",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "BalanceTracker_ZeroTargetBalance",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "ReinitializableBase_ZeroInitVersion",
+    "type": "error"
   }
 ]

@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.15;
 
+// Contracts
 import {
     ReentrancyGuardUpgradeable
 } from "lib/openzeppelin-contracts-upgradeable/contracts/security/ReentrancyGuardUpgradeable.sol";
-import { SafeCall } from "src/libraries/SafeCall.sol";
+import { ReinitializableBase } from "src/universal/ReinitializableBase.sol";
 
+// Libraries
+import { Constants } from "src/libraries/Constants.sol";
+import { SafeCall } from "src/libraries/SafeCall.sol";
+import { Storage } from "src/libraries/Storage.sol";
+
+// Interfaces
+import { ISemver } from "interfaces/universal/ISemver.sol";
+
+/// @custom:proxied true
 /// @title BalanceTracker
-///
 /// @notice Funds system addresses and sends the remaining profits to the profit wallet.
-contract BalanceTracker is ReentrancyGuardUpgradeable {
+contract BalanceTracker is ReentrancyGuardUpgradeable, ReinitializableBase, ISemver {
     //////////////////////////////////////////////////////////////////////////////////////
     ///                                   Constants                                    ///
     //////////////////////////////////////////////////////////////////////////////////////
@@ -62,14 +71,39 @@ contract BalanceTracker is ReentrancyGuardUpgradeable {
     event ReceivedFunds(address indexed sender, uint256 amount);
 
     //////////////////////////////////////////////////////////////////////////////////////
+    ///                                     Errors                                     ///
+    //////////////////////////////////////////////////////////////////////////////////////
+
+    /// @notice Thrown when the profit wallet address is the zero address.
+    error BalanceTracker_ZeroProfitWallet();
+
+    /// @notice Thrown when the caller is not the proxy admin.
+    error BalanceTracker_NotProxyAdmin();
+
+    /// @notice Thrown when the system addresses array is empty.
+    error BalanceTracker_EmptySystemAddresses();
+
+    /// @notice Thrown when the system addresses array exceeds MAX_SYSTEM_ADDRESS_COUNT.
+    error BalanceTracker_TooManySystemAddresses();
+
+    /// @notice Thrown when systemAddresses and targetBalances have different lengths.
+    error BalanceTracker_ArrayLengthMismatch();
+
+    /// @notice Thrown when a system address entry is the zero address.
+    error BalanceTracker_ZeroSystemAddress();
+
+    /// @notice Thrown when a target balance entry is zero.
+    error BalanceTracker_ZeroTargetBalance();
+
+    //////////////////////////////////////////////////////////////////////////////////////
     ///                                  Constructor                                   ///
     //////////////////////////////////////////////////////////////////////////////////////
 
     /// @dev Constructor for the BalanceTracker contract that sets an immutable variable.
     ///
     /// @param profitWallet The address to send remaining ETH profits to.
-    constructor(address payable profitWallet) {
-        require(profitWallet != address(0), "BalanceTracker: PROFIT_WALLET cannot be address(0)");
+    constructor(address payable profitWallet) ReinitializableBase(3) {
+        if (profitWallet == address(0)) revert BalanceTracker_ZeroProfitWallet();
 
         PROFIT_WALLET = profitWallet;
 
@@ -86,7 +120,7 @@ contract BalanceTracker is ReentrancyGuardUpgradeable {
         emit ReceivedFunds({ sender: msg.sender, amount: msg.value });
     }
 
-    /// @notice Initializes the BalanceTracker contract.
+    /// @notice Initializes the BalanceTracker contract. Callable only by the proxy admin.
     ///
     /// @param systemAddresses_ The system addresses being funded.
     /// @param targetBalances_  The target balances for system addresses.
@@ -95,21 +129,20 @@ contract BalanceTracker is ReentrancyGuardUpgradeable {
         uint256[] memory targetBalances_
     )
         external
-        reinitializer(3)
+        reinitializer(initVersion())
     {
+        // Read the EIP-1967 admin slot directly rather than inheriting ProxyAdminOwnedBase: live Base Mainnet and
+        // Sepolia proxies set a Gnosis Safe directly as proxy admin, which has no `owner()` method.
+        address proxyAdmin = Storage.getAddress(Constants.PROXY_OWNER_ADDRESS);
+        if (proxyAdmin == address(0) || msg.sender != proxyAdmin) revert BalanceTracker_NotProxyAdmin();
+
         uint256 systemAddressesLength = systemAddresses_.length;
-        require(systemAddressesLength > 0, "BalanceTracker: systemAddresses cannot have a length of zero");
-        require(
-            systemAddressesLength <= MAX_SYSTEM_ADDRESS_COUNT,
-            "BalanceTracker: systemAddresses cannot have a length greater than 20"
-        );
-        require(
-            systemAddressesLength == targetBalances_.length,
-            "BalanceTracker: systemAddresses and targetBalances length must be equal"
-        );
+        if (systemAddressesLength == 0) revert BalanceTracker_EmptySystemAddresses();
+        if (systemAddressesLength > MAX_SYSTEM_ADDRESS_COUNT) revert BalanceTracker_TooManySystemAddresses();
+        if (systemAddressesLength != targetBalances_.length) revert BalanceTracker_ArrayLengthMismatch();
         for (uint256 i; i < systemAddressesLength;) {
-            require(systemAddresses_[i] != address(0), "BalanceTracker: systemAddresses cannot contain address(0)");
-            require(targetBalances_[i] > 0, "BalanceTracker: targetBalances cannot contain 0 target");
+            if (systemAddresses_[i] == address(0)) revert BalanceTracker_ZeroSystemAddress();
+            if (targetBalances_[i] == 0) revert BalanceTracker_ZeroTargetBalance();
             unchecked {
                 i++;
             }
@@ -124,7 +157,7 @@ contract BalanceTracker is ReentrancyGuardUpgradeable {
     /// @notice Funds system addresses and sends remaining profits to the profit wallet.
     function processFees() external nonReentrant {
         uint256 systemAddressesLength = systemAddresses.length;
-        require(systemAddressesLength > 0, "BalanceTracker: systemAddresses cannot have a length of zero");
+        if (systemAddressesLength == 0) revert BalanceTracker_EmptySystemAddresses();
         // Refills balances of systems addresses up to their target balances
         for (uint256 i; i < systemAddressesLength;) {
             _refillBalanceIfNeeded({ systemAddress: systemAddresses[i], targetBalance: targetBalances[i] });
@@ -140,14 +173,24 @@ contract BalanceTracker is ReentrancyGuardUpgradeable {
     }
 
     //////////////////////////////////////////////////////////////////////////////////////
-    ///                               Internal Functions                               ///
+    ///                                Public Functions                                ///
+    //////////////////////////////////////////////////////////////////////////////////////
+
+    /// @notice Semantic version.
+    /// @custom:semver 1.0.0
+    function version() public pure virtual returns (string memory) {
+        return "1.0.0";
+    }
+
+    //////////////////////////////////////////////////////////////////////////////////////
+    ///                               Private Functions                                ///
     //////////////////////////////////////////////////////////////////////////////////////
 
     /// @notice Checks the balance of the target address and refills it back up to the target balance if needed.
     ///
     /// @param systemAddress The system address being funded.
     /// @param targetBalance The target balance for the system address being funded.
-    function _refillBalanceIfNeeded(address systemAddress, uint256 targetBalance) internal {
+    function _refillBalanceIfNeeded(address systemAddress, uint256 targetBalance) private {
         uint256 systemAddressBalance = systemAddress.balance;
         if (systemAddressBalance >= targetBalance) {
             emit ProcessedFunds({ systemAddress: systemAddress, success: false, balanceNeeded: 0, balanceSent: 0 });
