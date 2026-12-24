@@ -12,6 +12,7 @@ import { Timestamp } from "src/libraries/bridge/LibUDT.sol";
 interface IAggregateVerifier is IDisputeGame {
     function SLOW_FINALIZATION_DELAY() external view returns (uint64);
     function FAST_FINALIZATION_DELAY() external view returns (uint64);
+    function CREDIT_CLAIM_TIMEOUT() external view returns (uint64);
     function EIP2935_CONTRACT() external view returns (address);
     function BLOCKHASH_WINDOW() external view returns (uint256);
     function EIP2935_WINDOW() external view returns (uint256);

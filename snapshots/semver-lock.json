@@ -28,8 +28,8 @@
     "sourceCodeHash": "0x8e8a236592050a2719e2e1ba657ebec781bb2e9d63b1f1b16d3dc12a6ae27306"
   },
   "src/L1/proofs/AggregateVerifier.sol:AggregateVerifier": {
-    "initCodeHash": "0x03126e568cfee043c0aa55a4c9dc9b6ed13bfdc7afaa83b65f6088e09723681d",
-    "sourceCodeHash": "0xe59e7aae0a201e91f0110097882653c41657e8e042220049dcb701519d386b23"
+    "initCodeHash": "0xb2568a75c1ee54dc3901974e10f0b880d883c9565204ef5b1550621aa2e05005",
+    "sourceCodeHash": "0x0fc0a8f7a50f1ac4cfd32a33bfd3fc0789feb8d2616a794ec5c650bb93525453"
   },
   "src/L1/proofs/AnchorStateRegistry.sol:AnchorStateRegistry": {
     "initCodeHash": "0xedf834940e0e600739722d1548955d6888e85144d165ad738353e136da000190",

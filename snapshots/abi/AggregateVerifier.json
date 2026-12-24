@@ -144,6 +144,19 @@
   },
   {
     "inputs": [],
+    "name": "CREDIT_CLAIM_TIMEOUT",
+    "outputs": [
+      {
+        "internalType": "uint64",
+        "name": "",
+        "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "DELAYED_WETH",
     "outputs": [
       {
@@ -1138,12 +1151,12 @@
     "inputs": [
       {
         "internalType": "uint256",
-        "name": "slowBlockInterval",
+        "name": "blockInterval",
         "type": "uint256"
       },
       {
         "internalType": "uint256",
-        "name": "slowIntermediateBlockInterval",
+        "name": "intermediateBlockInterval",
         "type": "uint256"
       }
     ],
@@ -1332,6 +1345,11 @@
       }
     ],
     "name": "UnexpectedBlockNumber",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "ZeroAddress",
     "type": "error"
   }
 ]
